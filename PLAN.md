@@ -49,12 +49,14 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
   - Gdzie: [templates/index.html](templates/index.html#L1068) (także linie 1341 i 1501)
   - Problem: równe wyniki dostają kolejne miejsca, a w meczu to samo miejsce ([winmss_results.py](winmss_results.py#L312)).
 
-- [x] **P0.7 Poziom zawodów liczony niespójnie** 🔍
+- [ ] **P0.7 Poziom zawodów liczony niespójnie** 🔍
+  - **Ponownie otwarte (8 nowych plików):** wszystkie pliki mają `MatchLevel=1`, także te z „L1” i „L2” w nazwie, więc pole nie niesie informacji o poziomie. Wniosek o liczeniu od zera opierał się na jednym pliku i był przedwczesny. Dziś zawody bez poziomu w nazwie dostają L2 (w web i CLI). Potrzebna decyzja, jaki ma być poziom domyślny; poziom można poprawić w panelu.
   - **Zrobione:** plik z historii gita (zawody „L2”, `MatchLevel=1`) potwierdza CLI; web dodaje teraz 1. Poziom poprawiony w panelu jest też widoczny w wynikach. Stare importy z błędnym poziomem trzeba poprawić w panelu.
   - Gdzie: CLI [winmss_results.py](winmss_results.py#L647) (`MatchLevel + 1`), web [app.py](app.py#L211) (bez `+1`)
   - Poprawka: ustalić na prawdziwym pliku, która wersja jest poprawna.
 
 - [ ] **P0.8 Kolizje i niespójne nazwy dywizji** 🔍
+  - **Dane z 8 nowych plików:** 6 to shotgun (`FirearmId=3`, `DivId` 10–13, zgodne z parserem). `liga-legion` i `tas` mają `FirearmId=1` i `DivId` 1, 2, 4, 18, 24, 29, 31, 50. Parser pokazuje 4 jako „Modified” (nazwa z shotguna), a 18–50 jako „DivNN”. Pliki nie zawierają słownika nazw, więc potrzebne są nazwy tych dywizji z oficjalnych wyników.
   - **Częściowo:** import zapisuje `FirearmId`; w rankingu dywizje o tej samej nazwie, ale różnej broni, nie są już łączone (starsze importy bez `FirearmId` nie są przez to rozdzielane, dopóki da się je dopasować po `DivId`); „Revolver” i „Rewolwer” w jednym rankingu to jedna dywizja. Nazwy w parserze bez zmian. Nadal potrzebne: pliki WinMSS z innych broni niż shotgun, żeby sprawdzić ich `FirearmId` i `DivId` i nazwać je (dziś dopisek „broń N”; `DivId` 1–9 w parserze są niezweryfikowane), oraz decyzja organizatora, czy zmieniać istniejące nazwy (dotknie mapowań).
   - Gdzie: [winmss_results.py](winmss_results.py#L31), [app.py](app.py#L88)
   - Problem: `DivId` 1 i 10 to „Open”, 2 i 11 to „Standard” (pistolet i shotgun się mieszają); parser zwraca „Revolver”, a lista standardowa ma „Rewolwer”.
@@ -257,8 +259,8 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
   - **Zrobione:** poprawione w `static/js/index.js`.
 - [ ] **P3.23** Część tekstów strony publicznej (np. nagłówki CSV) i cały panel są tylko po polsku. 🔍
   - **Niezrobione:** to brakujące tłumaczenia, do zaplanowania osobno; opisane w README i MULTILINGUALITY.
-- [ ] **P3.24** Z pliku `CLUB.XML` w prawdziwym `.cab` parser odczytuje 0 wierszy. 🔍
-  - **Niezrobione:** przyczyny nie badano; aplikacja nie używa klubów.
+- [x] **P3.24** Z pliku `CLUB.XML` w prawdziwym `.cab` parser odczytuje 0 wierszy. ✅
+  - **To nie błąd:** w sprawdzonych plikach `CLUB.XML` zawiera sam schemat, bez żadnego wiersza.
 
 ---
 
@@ -284,21 +286,21 @@ Prace wykonane na gałęzi `fix/plan-poprawki` (bez pusha). Ostatni przebieg: **
 
 | Obszar | Punkty | Najważniejsze |
 |---|---|---|
-| Poprawność wyników | P0.1–P0.7, P0.9–P0.11 | ranking liczony na serwerze, DSQ per mecz, łączenie dywizji i zawodników, parser, poziom zawodów |
+| Poprawność wyników | P0.1–P0.6, P0.9–P0.11 | ranking liczony na serwerze, DSQ per mecz, łączenie dywizji i zawodników, parser, poziom zawodów |
 | Bezpieczeństwo | P1.1–P1.3, P1.5–P1.12 | XSS, sesje, nowe wersje zależności, CSP i SRI |
 | Niezawodność | P2.1–P2.12 | walidacja importu, transakcje i migracje, Docker z gunicornem, start na Windows |
 | Kod i testy | P3.1–P3.6, P3.8–P3.13 | podział na moduły i blueprinty, JS w `static/`, progi pokrycia |
-| Dokumentacja | P3.14–P3.22 | README i MULTILINGUALITY w pięciu językach, `spec/`, SECURITY.md |
+| Dokumentacja | P3.14–P3.22, P3.24 | README i MULTILINGUALITY w pięciu językach, `spec/`, SECURITY.md |
 
 ### Nie zrobione lub zrobione częściowo
 
 | Punkt | Czego brakuje | Kto / co jest potrzebne |
 |---|---|---|
-| P0.8 | nazwy dywizji dla broni innych niż shotgun | pliki WinMSS z takich zawodów i decyzja organizatora |
+| P0.7 | poziom domyślny, gdy nazwa zawodów go nie podaje | decyzja właściciela lub organizatora |
+| P0.8 | nazwy dywizji dla `FirearmId=1` (`DivId` 1, 2, 4, 18, 24, 29, 31, 50) | oficjalne wyniki `tas` lub `liga-legion` |
 | P1.4 | zmiana starego hasła na działających instancjach (zostaje w historii gita) | właściciel |
 | P3.7 | usunięcie obsługi haseł SHA-256 | potwierdzenie, że wszystkie instancje przeszły na PBKDF2 |
 | P3.23 | tłumaczenia panelu i części strony publicznej | osobne zadanie |
-| P3.24 | pusty odczyt `CLUB.XML` | osobne zadanie, niski priorytet |
 
 ### Niezweryfikowane
 
@@ -323,4 +325,10 @@ Prace wykonane na gałęzi `fix/plan-poprawki` (bez pusha). Ostatni przebieg: **
 
 - W historii gita leży `WinMSS.cab` z danymi 142 zawodników (commit `a1ad783`). Jeśli repozytorium jest publiczne, warto usunąć go z historii.
 - Usunięte endpointy `/api/set-language`, `/api/translations`, `/api/analyze`, `/api/analyze-local`, `/api/check-local`: w repozytorium nic ich nie używało, ale zewnętrznych klientów nie dało się sprawdzić.
+
+### Sprawdzenie na 8 plikach z `winmss/`
+
+Wszystkie importują się bez błędów (13–205 zawodników). Pliki nie są w repozytorium.
+
+`IcsAlias` (uzupełnienie do P0.5) jest wypełniony w części plików, ale raz numerem, a raz pseudonimem. 36 z 248 nazwisk ma więcej niż jeden alias, więc nie nadaje się na klucz zawodnika. Mógłby najwyżej łączyć starty o identycznym aliasie (w tych plikach 2 przypadki różnej pisowni nazwiska).
 
