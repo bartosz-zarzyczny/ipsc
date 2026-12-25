@@ -1,760 +1,274 @@
 # IPSC — Wyniki IPSC
 
-Narzędzie do wyciągania i przeglądania wyników zawodów strzeleckich IPSC z plików WinMSS `.cab`.
+Aplikacja WWW do publikowania wyników zawodów strzeleckich IPSC z plików WinMSS `.cab`: wyniki meczu, ranking z wielu zawodów, eksport CSV i PDF. Dla organizatorów, którzy chcą wgrać plik z WinMSS i udostępnić zawodnikom link.
 
-## Struktura projektu
+Inne języki: [English](README_ENG.md) · [Čeština](README_CZ.md) · [Deutsch](README_DE.md) · [Français](README_FR.md)
 
+## Szybki start (Docker)
+
+```bash
+cp .env_copy .env
+python3 -c "import secrets; print(secrets.token_hex(32))"   # wynik wpisz w .env po SECRET_KEY=
+docker compose up -d --build
+docker compose logs | grep "Hasło startowe"                 # hasło użytkownika admin
 ```
-├── WinMSS.cab                    # Plik z danymi zawodów (WinMSS export)
-├── data/                         # Folder z bazą danych i konfiguracją (persystentny w Docker)
-│   ├── config.json               # Automatycznie generowana konfiguracja instancji
-│   └── {instance_id}.db          # Baza danych SQLite (unikalnie nazwana dla każdej instancji)
-├── winmss_results.py             # Skrypt CLI – wyniki w terminalu / eksport CSV
-├── app.py                        # Serwer Flask – przeglądarkowy interfejs UI
-├── database.py                   # Warstwa bazy danych (ORM)
-├── docker-compose.yml            # Konfiguracja Docker Compose
-├── Dockerfile                    # Specyfikacja kontenera
-├── .env                          # Zmienne środowiskowe (SECRET_KEY – NIE commitować do repo)
-├── .env_copy                     # Szablon pliku .env (skopiuj jako .env i uzupełnij)
-├── static/i18n/                  # Pliki tłumaczeń (wielojęzyczność)
-└── templates/
-    ├── index.html                # Frontend (przeglądarka wyników)
-    ├── admin.html                # Panel administracyjny (zawody + ranking + użytkownicy)
-    └── admin_login.html          # Formularz logowania
-```
+
+1. Otwórz `http://localhost:3000/admin` i zaloguj się jako `admin`.
+2. Zmień hasło (zakładka **Użytkownicy**).
+3. Utwórz ranking (zakładka **Ranking**), potem wgraj plik `.cab` (zakładka **Zawody**).
+4. Wyniki są publiczne pod `http://localhost:3000/`.
 
 ## Wymagania
 
-- **Python 3.9+**
-- **Flask** — `pip install flask`
-- **cabextract** — do rozpakowywania plików `.cab`
-  ```bash
-  brew install cabextract   # macOS
-  ```
+| Sposób uruchomienia | Wymagania |
+|---|---|
+| Docker (zalecany) | Docker z Docker Compose |
+| Lokalnie | Python 3.10+ oraz narzędzie do rozpakowania `.cab`: na Windows wystarcza systemowy `expand.exe`, na Linux i macOS potrzebny jest `cabextract` (`sudo apt install cabextract`, `brew install cabextract`) |
 
-## Uruchomienie
+Przeglądarka pobiera Bootstrap, ikony i html2pdf z CDN (cdn.jsdelivr.net, cdnjs.cloudflare.com), więc potrzebuje dostępu do internetu.
 
-### Lokalnie (bez Docker)
+## Uruchomienie lokalne
 
 ```bash
-python3 app.py
-# → przeglądarka otworzy się na http://localhost:5000
+pip install -r requirements.txt
+python3 app.py          # Windows: python app.py
 ```
 
-### W kontenerze Docker
+Aplikacja nasłuchuje na porcie **5000** na wszystkich interfejsach (jest więc widoczna w sieci lokalnej) i otwiera przeglądarkę. To serwer deweloperski Flaska; do publikacji w internecie użyj Dockera.
 
-#### Opcja 1: Docker Compose (zalecane)
+Plik `.env` nie jest tu czytany. Bez zmiennej `SECRET_KEY` aplikacja losuje klucz przy starcie, więc po restarcie trzeba zalogować się ponownie. Hasło startowe wypisuje się w terminalu w linii „Hasło startowe”.
+
+## Uruchomienie w Dockerze
+
+W kontenerze działa `gunicorn` (1 proces, 4 wątki) jako użytkownik bez praw roota (UID 10001). Nie zwiększaj liczby procesów: limit prób logowania jest liczony w pamięci jednego procesu.
+
+### Docker Compose
 
 ```bash
-# Instancja domyślna – port 3001, domyślna nazwa kontenera
-docker-compose up --build
-
-# Lub w tle
-docker-compose up -d
+docker compose up -d --build   # start w tle
+docker compose logs -f         # logi
+docker compose down            # zatrzymanie
 ```
 
-**Uruchomienie wielu instancji na jednym VPSie:**
+Aplikacja jest dostępna na porcie **3000**. Dane trafiają do `./data` na hoście. Na Linuksie właścicielem tych plików zostaje UID 10001 — jeśli chcesz potem uruchomić aplikację bez Dockera na tych samych danych, przywróć właściciela (`sudo chown -R "$USER" data`).
 
-Aby uniknąć konfliktów między instancjami, użyj flagi `-p` (project-name). Każdy projekt musi mieć unikalną nazwę:
-
-```bash
-# Instancja 1 – port 3001, projekt ipsc1
-CONTAINER_NAME=ipsc-app-1 PORT=3001 docker-compose -p ipsc1 up -d
-
-# Instancja 2 – port 3002, projekt ipsc2
-CONTAINER_NAME=ipsc-app-2 PORT=3002 docker-compose -p ipsc2 up -d
-
-# Instancja 3 – port 3003, projekt ipsc3
-CONTAINER_NAME=ipsc-app-3 PORT=3003 docker-compose -p ipsc3 up -d
-```
-
-**Zarządzanie instancjami:**
+### Bez Compose
 
 ```bash
-# Wyświetl wszystkie uruchomione kontenery
-docker ps
-
-# Zatrzymaj konkretną instancję
-docker-compose -p ipsc1 down
-
-# Podgląd logów instancji
-docker-compose -p ipsc1 logs -f
-
-# Restartuj konkretną instancję
-docker-compose -p ipsc1 restart
-```
-
-**Pourczenie flagi `-p`:**
-
-Flaga `-p` izoluje każdy projekt z jego kontenerami, sieciami i wolumenami. Bez niej wszystkie instancje dzielą ten sam project-name, co prowadzi do konfliktów i uniemożliwia uruchomienie wielu instancji jednocześnie.
-
-Każda instancja automatycznie utworzy:
-- Unikalny `config.json` (ID instancji)
-- Unikalną bazę danych (`data/{instance_id}.db`)
-- Oddzielne dane bez konfliktów
-
-Baza danych (`{instance_id}.db`) będzie przechowywana w katalogu `./data/` na hoście i **persysty pomiędzy restartami**.
-
-#### Opcja 2: Docker bezpośrednio
-
-```bash
-# Budowanie obrazu
 docker build -t ipsc:latest .
-
-# Uruchamianie kontenera
-docker run -d \
-  --name ipsc-app \
-  -p 3001:5000 \
-  -v $(pwd)/data:/app/data \
-  ipsc:latest
-
-# Zatrzymanie
-docker stop ipsc-app
-docker rm ipsc-app
+docker run -d --name ipsc-app -p 3000:5000 \
+  -v "$(pwd)/data:/app/data" --env-file .env ipsc:latest
+docker logs ipsc-app 2>&1 | grep "Hasło startowe"
 ```
 
-#### Zmienne środowiskowe
+Obraz ma ustawione `FLASK_ENV=production`, więc bez `SECRET_KEY` nie wystartuje.
 
-W `docker-compose.yml` można dostosować:
+### Kilka instancji na jednym serwerze
 
-| Zmienna | Opis | Domyślnie |
-|---------|------|----------|
-| `PORT` | Port hosta do mapowania | `3001` |
-| `CONTAINER_NAME` | Nazwa kontenera Docker | `ipsc-app` |
-| `SECRET_KEY` | Klucz sesji Flask (**wymagany**) | — brak domyślnego; ustaw w `.env` |
-
-**Przykład:**
-```bash
-CONTAINER_NAME=my-app PORT=8080 SECRET_KEY="moj-super-tajny-klucz" docker-compose up -d
-```
-
-**Jak wygenerować `SECRET_KEY` do `.env`:**
-```bash
-openssl rand -hex 32
-# lub
-python3 -c "import secrets; print(secrets.token_hex(32))"
-```
-
-Następnie wpisz wynik do pliku `.env` w formacie:
-```dotenv
-SECRET_KEY=tu_wklej_wygenerowany_ciag
-```
-
-## Skrypt CLI (`winmss_results.py`)
-
-Wyciąga dane z pliku `.cab` i wyświetla wyniki w terminalu.
+Każda instancja potrzebuje **własnego katalogu danych**, portu, nazwy kontenera i nazwy projektu (`-p`). Bez osobnego `DATA_DIR` instancje używałyby tej samej bazy.
 
 ```bash
-# Zestawienie ogólne + tabele per dywizja
-python3 winmss_results.py
-
-# Tylko zestawienie ogólne
-python3 winmss_results.py --overall
-
-# Ze szczegółami per tor
-python3 winmss_results.py --stages
-
-# Ranking na każdym torze (A/B/C/D/M/PE)
-python3 winmss_results.py --stage-detail
-
-# Eksport do CSV (otwieralny w Excelu)
-python3 winmss_results.py --csv wyniki.csv
-
-# Inny plik .cab
-python3 winmss_results.py inny_mecz.cab --csv wyniki.csv
+CONTAINER_NAME=ipsc-app-1 PORT=3001 DATA_DIR=./data-1 docker compose -p ipsc1 up -d
+CONTAINER_NAME=ipsc-app-2 PORT=3002 DATA_DIR=./data-2 docker compose -p ipsc2 up -d
+docker compose -p ipsc1 logs -f
 ```
 
-## Interfejs webowy (`app.py`)
+Przeglądarka nie rozdziela ciasteczek według portów: przy tym samym adresie hosta zalogowanie do jednej instancji wylogowuje z drugiej.
 
-### Panel logowania (Admin)
+## Zmienne środowiskowe
 
-Dostęp do panelu administracyjnego wymaga zalogowania się.
+| Zmienna | Domyślnie | Opis |
+|---|---|---|
+| `SECRET_KEY` | brak | Klucz podpisujący sesję. **Wymagany** przy `FLASK_ENV=production` (Docker). |
+| `FLASK_ENV` | `production` w Dockerze | `production` wymusza ustawienie `SECRET_KEY`. |
+| `SESSION_COOKIE_SECURE` | `0` | `1` tylko gdy aplikacja jest dostępna wyłącznie przez HTTPS. |
+| `SESSION_LIFETIME_HOURS` | `12` | Po tylu godzinach bez aktywności sesja wygasa. |
+| `TRUSTED_PROXY_COUNT` | `0` | Liczba reverse proxy przed aplikacją. |
+| `PORT` | `3000` | Tylko Compose: port na hoście. |
+| `DATA_DIR` | `./data` | Tylko Compose: katalog hosta montowany jako `/app/data`. |
+| `CONTAINER_NAME` | `ipsc-app` | Tylko Compose: nazwa kontenera. |
+| `GUNICORN_CMD_ARGS` | brak | Tylko obraz: dodatkowe opcje gunicorn (nie nadpisują opcji z `CMD` w `Dockerfile`). Compose nie przekazuje tej zmiennej. |
 
-**Konto domyślne:**
-- **Login:** `admin`
-- **Hasło:** generowane losowo przy pierwszym uruchomieniu — wypisywane jednorazowo w logach.
+Compose czyta zmienne z pliku `.env` obok `docker-compose.yml`. Nie dodawaj tego pliku do repozytorium.
+
+### Reverse proxy
+
+Ustaw `TRUSTED_PROXY_COUNT=1` (lub liczbę proxy), a proxy niech przekazuje nagłówki `Host`, `X-Forwarded-For` i `X-Forwarded-Proto`. Bez tego wszyscy użytkownicy dzielą jeden limit logowania. Przy HTTPS ustaw też `SESSION_COOKIE_SECURE=1`. Aplikacja przyjmuje pliki do 100 MB — proxy może wymagać podniesienia własnego limitu.
+
+## Interfejs publiczny (`/`)
+
+- Zakładki **Ranking** (domyślna) i **Zawody**.
+- Widok zawodów: podium, zestawienie ogólne (kliknięcie wiersza pokazuje tory), dywizje i tory.
+- Filtry: nazwisko, jedna lub wiele dywizji, kategoria. Po wyborze kategorii procenty liczone są względem najlepszego w tej kategorii.
+- Widok rankingu: procent z każdych zawodów, suma i miejsca.
+- **Kopiuj URL** — link z parametrami `match` lub `ranking`, `div`, `cat`, `search`.
+- Eksport **CSV** (UTF-8 z BOM) i **PDF** (A4 pionowo, tabele per dywizja); oba uwzględniają filtry.
+- Języki interfejsu: PL, EN, DE, CZ, FR — patrz [MULTILINGUALITY.md](MULTILINGUALITY.md). Panel administracyjny i komunikaty serwera są po polsku.
+
+## Panel administracyjny (`/admin`)
+
+### Logowanie i konta
+
+Przy pierwszym uruchomieniu powstaje konto `admin` z losowym hasłem, wypisanym raz w logu w linii „Hasło startowe”. Nowe hasła mają co najmniej 8 znaków. Logowanie jest ograniczone do 10 prób na minutę z jednego adresu. Wszystkie konta mają te same uprawnienia.
+
+> **Instancja założona na starej wersji dokumentacji?** Wcześniejsze README podawały stałe konto domyślne z hasłem. Jeśli takie konto nadal istnieje, zmień to hasło albo usuń konto — dane pozostają w historii gita, więc traktuj je jako ujawnione.
+
+### Zakładki
+
+| Zakładka | Co możesz zrobić |
+|---|---|
+| **Zawody** | Wgrać plik `.cab` do wybranego rankingu (najpierw musi istnieć ranking); edytować poziom, mnożnik i przypisanie do rankingów; usunąć zawody. |
+| **Ranking** | Dodać, edytować i usunąć ranking (usunąć można tylko pusty); ustawić liczbę najlepszych zawodów (0 = wszystkie); łączyć i rozdzielać zawodników. |
+| **Zawodnicy** | Poprawić imię, nazwisko i kategorię (kategorię można też wyczyścić); usunąć zawodnika z zawodów. |
+| **Użytkownicy** | Zmienić swoje hasło, dodać i usunąć konto (ostatniego nie można); zobaczyć konta ze starym zapisem hasła SHA-256. |
+| **Mapowanie Dywizji** | Dla wybranych zawodów przypisać dywizje z pliku do standardowych, nadać kolor `#RRGGBB`, skopiować mapowania z innych zawodów. |
+| **Edytowanie Dywizji** | Dodać, zmienić i usunąć dywizje standardowe (używanej w mapowaniu nie można usunąć). |
+
+### Łączenie i rozdzielanie zawodników
+
+WinMSS nie daje stałego identyfikatora zawodnika, więc ranking łączy starty po nazwisku i dywizji. Poprawki robisz w zakładce **Ranking**, sekcja „Łączenie i rozdzielanie zawodników”:
+
+- zaznaczone starty to jedna osoba (np. literówka lub zmienione nazwisko);
+- niezaznaczone starty z tego samego wiersza to ktoś inny (np. imiennik);
+- **Cofnij** przywraca łączenie automatyczne;
+- **Do rozstrzygnięcia** oznacza nowy start, który pasuje do kilku ręcznie ustawionych osób albo koliduje z innym startem w tych samych zawodach.
+
+## Jak liczony jest ranking
+
+- Wynik w zawodach = punkty w dywizji ÷ najlepszy w dywizji × 100 × mnożnik zawodów (mnożnik 0 jest poprawny).
+- Suma obejmuje N najlepszych wyników (0 = wszystkie).
+- DSQ dotyczy tylko zawodów, w których wystąpiło. Z rankingu wypada zawodnik bez żadnego ważnego wyniku.
+- Równe wyniki dają to samo miejsce (1, 1, 3).
+- Jeśli pod jedną nazwą dywizji spotykają się różne rodzaje broni, nazwa dostaje dopisek, np. „Open (shotgun)”.
+
+Szczegóły: [spec/flows/ranking-calculation.md](spec/flows/ranking-calculation.md).
+
+## Import z WinMSS
+
+Wymagane w archiwum: `THEMATCH.XML`, `MEMBER.XML`, `ENROLLED.XML`, `STAGE.XML`, `SCORE.XML`. Opcjonalne: `CLUB.XML`, `SQUAD.XML`. Inne pliki są pomijane. Limity: 100 MB przesyłanego pliku, 200 plików i 100 MB po rozpakowaniu, 120 s na rozpakowanie. Szczegóły: [spec/flows/cab-parsing.md](spec/flows/cab-parsing.md).
+
+Poziom zawodów jest czytany z nazwy (np. „Level 2”, „L3”), a gdy go tam nie ma — z pola `MatchLevel` (+1).
+
+### Dywizje (`DivId`)
+
+| DivId | Nazwa | DivId | Nazwa |
+|---|---|---|---|
+| 1 | Open | 8 | Classic |
+| 2 | Standard | 9 | Revolver |
+| 3 | Standard S2 | 10 | Open |
+| 4 | Modified | 11 | Standard |
+| 5 | Production | 12 | Standard Manual |
+| 6 | Production Optics | 13 | Modified |
+| 7 | Prod. Optics Carry | inne | `Div<id>` |
+
+Na prawdziwym pliku sprawdzono tylko dywizje shotgun (10–13). Nazwy 1–9 są niezweryfikowane. Słownik: `DIVISION_NAMES` w `winmss_results.py`.
+
+### Kategorie (`CatId`)
+
+`0` brak · `1` Lady · `2` Junior · `3` Senior · `4` Super Senior · `5` Super Junior · inne `Cat<id>`. W panelu można też ustawić Grand Senior i Senior Lady.
+
+## Skrypt CLI
 
 ```bash
-# Podejrzyj hasło startowe:
-docker-compose logs | grep "Hasło startowe"
+python3 winmss_results.py                        # WinMSS.cab z bieżącego katalogu
+python3 winmss_results.py mecz.cab --overall     # tylko zestawienie ogólne
+python3 winmss_results.py --stages               # ze szczegółami torów
+python3 winmss_results.py --stage-detail         # ranking na każdym torze
+python3 winmss_results.py --csv wyniki.csv       # eksport CSV
 ```
 
-> Zmień hasło po pierwszym logowaniu: panel Admin → zakładka Użytkownicy.
+CLI nie korzysta z bazy, mapowań ani nazwy zawodów przy ustalaniu poziomu (używa `MatchLevel` + 1).
 
-Konta użytkowników przechowywane są w bazie danych SQLite (`ipsc.db`) z zabezpieczeniem PBKDF2-SHA256.
+## API
 
-### Główna strona — przeglądarka wyników
+Publiczne (bez logowania):
 
-#### Podstawowe funkcjonalności
-- **Wybór zawodów** — lista zapisanych zawodów w bazie; kliknięcie ładuje wyniki
-- **Nagłówek zawodów** — nazwa, data, poziom (L1/L2/L3), liczba torów i zawodników
-- **Podium** — karty top 3 z Hit Factor / punktami / czasem
-- **Zestawienie ogólne** — sortowalna tabela wszystkich zawodników; kliknięcie wiersza rozwija szczegóły torów (A/B/C/D/M/PE, HF, % w dywizji)
-- **Zakładka Dywizje** — osobne tabele per dywizja z rankingiem i % do lidera dywizji
-- **Zakładka Tory** — ranking na wybranym torze z kolorowanymi kolumnami strzelań; procenty liczone w ramach dywizji
+| Metoda i adres | Opis |
+|---|---|
+| `GET /api/matches` | Lista zawodów |
+| `GET /api/matches/{id}` | Wyniki zawodów |
+| `GET /api/rankings` | Lista rankingów |
+| `GET /api/rankings/{id}` | Ranking z danymi zawodów |
+| `GET /api/rankings/{id}/standings?div=…&category=…` | Klasyfikacja policzona przez serwer (`div` można powtarzać) |
 
-#### Nowe funkcjonalności
+Wymagają sesji administratora (żądania zmieniające dane także tokenu CSRF):
 
-**🌐 Wielojęzyczność**
-- Selektor języka w prawym górnym rogu (PL, EN, DE, FR, CZ)
-- Automatyczne tłumaczenie interfejsu
-- Pliki językowe w folderze `static/i18n/`
+| Metoda i adres | Opis |
+|---|---|
+| `DELETE /api/matches/{id}` | Usunięcie zawodów |
+| `GET`, `POST /admin/api/competitors/{matchId}` | Lista i edycja zawodników |
+| `DELETE /admin/api/competitors/{matchId}/{compId}` | Usunięcie zawodnika |
+| `GET`, `POST /admin/api/rankings/{id}/identities` | Osoby w rankingu i ich łączenie |
+| `DELETE /admin/api/rankings/{id}/identities/{groupId}` | Cofnięcie łączenia |
+| `GET`, `POST /admin/api/divisions-mapping` | Mapowania dywizji |
+| `POST /admin/api/divisions-mapping/copy` | Kopiowanie mapowań |
+| `GET`, `POST /admin/api/standard-divisions` | Dywizje standardowe |
+| `PUT`, `DELETE /admin/api/standard-divisions/{id}` | Zmiana i usunięcie dywizji |
 
-**🔍 Zaawansowane filtrowanie**
-- **Wyszukiwanie** — po nazwisku lub imieniu zawodnika
-- **Filtr dywizji** — możliwość wyboru jednej lub wielu dywizji jednocześnie
-- **Filtr kategorii** — Senior / Super Senior / Grand Senior / Junior / Lady / Senior Lady
-- **Zakres działania** — filtry działają na wszystkich zakładkach (Ogólne, Dywizje, Tory)
-- **Automatyczna recalkulacja** — percentages przeliczane na nowo dla przefiltrowanej grupy
+Formularze panelu (`/admin/...`) i pełne kontrakty opisuje [spec/openapi.yaml](spec/openapi.yaml). Błędy JSON mają postać `{"error": "…", "code": "…"}`.
 
-**📊 Eksport wyników**
-- **📄 PDF Export** — nowa funkcjonalność generowania wyników w PDF
-  - Podział na dywizje (każda dywizja na osobnej stronie)
-  - Kolorowe nagłówki dywizji (Open-czerwony, Standard-niebieski, Modified-zielony)
-  - Orientacja pozioma dla lepszej czytelności
-  - Highlighting miejsc 1-3 (złoty/srebrny/brązowy)
-  - Obsługa zarówno pojedynczych zawodów jak i rankingów
-- **📊 CSV Export** — generowany po stronie przeglądarki, otwieralny w Excelu (UTF-8 z BOM)
-
-**🎨 Kolorowanie dywizji**
-- Standardowe kolory IPSC dla dywizji w całym interfejsie
-- Wizualne rozróżnienie dywizji w tabelach i nagłówkach
-
-### Panel administracyjny
-
-Dostępny pod `/admin` — wymaga zalogowania.
-
-#### Tab: Zawody
-- **Wgrywanie pliku** — drag & drop lub klik na formularz; automatyczne wykrywanie `WinMSS.cab` w bieżącym katalogu
-- **Lista zawodów** — tabela wszystkich zapisanych zawodów (ID, nazwa, data, poziom)
-- **Usuwanie zawodów** — przyciski do usunięcia pojedynczych zawodów z bazy
-
-#### Tab: Zawodnicy
-- **Edycja danych zawodnika** — wybór zawodów, następnie edycja dla każdego zawodnika:
-  - Imię i nazwisko
-  - Kategoria (Senior / Super Senior / Grand Senior / Junior / Lady / Senior Lady)
-- **Lista zawodników** — tabelaryczny przegląd wszystkich zawodników z zawodów
-- **Zapisywanie zmian** — przycisk "Zapisz" dla każdego zawodnika, zmiany natychmiast wpływają na rankingi
-
-#### Tab: Ranking
-- **Dodawanie rankingu** — nazwa rankingu + wybór wielu zawodów, które tworzą grupę rankingową
-- **Edycja rankingu** — zmiana nazwy oraz przypisanych zawodów
-- **Usuwanie rankingu** — możliwe tylko wtedy, gdy ranking nie ma przypisanych zawodów
-- **Lista rankingów** — podgląd nazw, liczby zawodów i pełnych przypisań do rankingu
-
-#### ⚙️ Tab: Mapowanie Dywizji (NOWE!)
-
-Nowa funkcjonalność umożliwiająca mapowanie importowanych nazw dywizji na standardowe dywizje IPSC.
-
-**Funkcjonalności:**
-- **Wybór zawodów** — selektor zawodów do mapowania dywizji
-- **Automatyczne wykrywanie** — system automatycznie zbiera wszystkie unikalne nazwy dywizji z zaimportowanych zawodów
-- **Mapowanie na standardy** — możliwość przypisania każdej importowanej dywizji do jednej ze standardowych dywizji IPSC
-- **Kopiowanie mapowań** — możliwość skopiowania wszystkich mapowań z jednych zawodów do drugich
-- **Standardowe dywizje** obsługiwane:
-  - **Pistolety:** Open, Standard, Standard Manual, Modified, Classic, Rewolwer, Optics
-  - **Karabiny:** Mini Rifle, Production, Production Optics, PCC Optics, PCC Standard
-  - **Shotgun:** Karabin Open, Karabin Standard
-  - **Specjalistyczne:** PC Optic
-
-**API endpoints:**
-- `GET /admin/api/divisions-mapping` — pobierz mapowania dla zawodów
-- `POST /admin/api/divisions-mapping` — zapisz/usuń mapowanie dywizji
-- `POST /admin/api/divisions-mapping/copy` — kopiuj mapowania między zawodami
-
-**Korzyści:**
-- Ujednolicenie nazw dywizji między różnymi zawodami
-- Lepsze zarządzanie rankingami międzyzawodowymi
-- Automatyczne stosowanie mapowań w wynikach i rankingach
-
-#### Tab: Użytkownicy
-- **Zmiana hasła** — formularz do zmiany hasła zalogowanego użytkownika (wymaga starego hasła)
-
-## Dane zawodników
-
-| Pole | Opis |
-|------|------|
-| Miejsce | Ranking ogólny (na podstawie HF) |
-| Nr | Numer startowy |
-| Nazwisko Imię | Dane zawodnika |
-| Dywizja | Open / Standard / Standard Manual / Modified |
-| Kategoria | Senior / Super Senior / Grand Senior / Junior / Lady / Senior Lady |
-| Punkty Total | Suma punktów ze wszystkich torów |
-| Czas Total | Suma czasów |
-| HF Ogólny | Hit Factor = punkty / czas |
-| % Lidera | Procent do najlepszego HF |
-
-## Baza danych (`database.py`)
-
-Aplikacja wykorzystuje SQLite do przechowywania zawodów i zarządzania użytkownikami.
-
-### Nowe tabele dla mapowania dywizji
-
-```sql
-CREATE TABLE division_mappings (
-    id INTEGER PRIMARY KEY,
-    match_id INTEGER NOT NULL,
-    source_division TEXT NOT NULL,
-    mapped_division_id TEXT,
-    mapped_division_color TEXT,
-    created_at TEXT DEFAULT (datetime('now')),
-    updated_at TEXT DEFAULT (datetime('now')),
-    FOREIGN KEY (match_id) REFERENCES matches (id) ON DELETE CASCADE,
-    UNIQUE(match_id, source_division)
-)
-```
-
-**Pola tabeli `division_mappings`:**
-- **match_id** — ID zawodów, dla których stosowane jest mapowanie
-- **source_division** — oryginalna nazwa dywizji z importu
-- **mapped_division_id** — ID standardowej dywizji IPSC
-- **mapped_division_color** — kolor dywizji (hex)
-
-### Funkcje do zarządzania mapowaniem dywizji
-
-- `get_division_mapping(match_id, source_division)` — pobierz mapowanie dla dywizji
-- `set_division_mapping(match_id, source_division, mapped_id, color)` — ustaw mapowanie
-- `get_all_division_mappings(match_id)` — pobierz wszystkie mapowania dla zawodów
-- `copy_division_mappings(source_match_id, target_match_id)` — kopiuj mapowania
-- `apply_division_mappings(data, match_id)` — zastosuj mapowania w danych wyników
-
----
-
-## Ostatnie aktualizacje (2026)
-
-### v2.4 - Mapowanie Dywizji i PDF Export
-- ✅ **PDF Export** — export wyników do PDF z podziałem na dywizje
-- ✅ **Mapowanie Dywizji** — inteligentne mapowanie importowanych dywizji na standardy IPSC
-- ✅ **Wielojęzyczność** — obsługa 5 języków (PL, EN, DE, FR, CZ)
-- ✅ **Kolorowanie dywizji** — standardowe kolory IPSC w interfejsie
-- ✅ **Zaawansowane filtrowanie** — multi-select filtrów dywizji i kategorii
-- ✅ **Automatyczna recalkulacja** — percentages dla przefiltrowanych grup
-
-Narzędzie do wyciągania i przeglądania wyników zawodów strzeleckich IPSC z plików WinMSS `.cab`.
-
-## Struktura projektu
+## Dane i kopia zapasowa
 
 ```
-├── WinMSS.cab                    # Plik z danymi zawodów (WinMSS export)
-├── data/                         # Folder z bazą danych i konfiguracją (persystentny w Docker)
-│   ├── config.json               # Automatycznie generowana konfiguracja instancji
-│   └── {instance_id}.db          # Baza danych SQLite (unikalnie nazwana dla każdej instancji)
-├── winmss_results.py             # Skrypt CLI – wyniki w terminalu / eksport CSV
-├── app.py                        # Serwer Flask – przeglądarkowy interfejs UI
-├── database.py                   # Warstwa bazy danych (ORM)
-├── docker-compose.yml            # Konfiguracja Docker Compose
-├── Dockerfile                    # Specyfikacja kontenera
-└── templates/
-    ├── index.html                # Frontend (przeglądarka wyników)
-    ├── admin.html                # Panel administracyjny (zawody + ranking + użytkownicy)
-    └── admin_login.html          # Formularz logowania
+data/
+├── config.json          # instance_id wygenerowany przy pierwszym starcie
+└── {instance_id}.db     # baza SQLite (tryb WAL)
 ```
 
-## Wymagania
+Kopię rób z całego katalogu danych przy zatrzymanej aplikacji (w trybie WAL obok bazy leżą pliki `-wal` i `-shm`). Baza i pliki `.cab` zawierają dane osobowe.
 
-- **Python 3.9+**
-- **Flask** — `pip install flask`
-- **cabextract** — do rozpakowywania plików `.cab`
-  ```bash
-  brew install cabextract   # macOS
-  ```
+| Tabela | Zawartość |
+|---|---|
+| `users` | Konta; hasła jako PBKDF2-SHA256 (stare skróty SHA-256 są zamieniane przy logowaniu) |
+| `matches` | Metadane (`name`, `date`, `level`, `multiplier`) i wyniki w `data_json` |
+| `rankings`, `ranking_matches` | Rankingi i przypisane zawody |
+| `ranking_identities` | Ręczne łączenie zawodników: klucz (`ranking_id`, `match_id`, `comp_id`), `group_id` |
+| `standard_divisions` | Dywizje standardowe |
+| `division_mappings` | Klucz (`match_id`, `source_division`), `mapped_division_id`, `color` |
 
-## Uruchomienie
+Wersja schematu (obecnie 2) jest w `PRAGMA user_version`; migracje uruchamiają się same przy starcie. Nowa baza dostaje dywizje: Modified, Open, Standard, Standard Manual, Classic, Rewolwer, Mini Rifle, Optics, PC Optic, Production, Production Optics, Mini Rifle Open, Mini Rifle Standard, PCC Optics, PCC Standard, Karabin Open, Karabin Standard.
 
-### Lokalnie (bez Docker)
+## Aktualizacja ze starszej wersji
+
+1. Zrób kopię katalogu `data/`.
+2. Ustaw `SECRET_KEY` (w Dockerze wymagany) i zbuduj obraz od nowa: `docker compose up -d --build`. Domyślny port Compose to 3000.
+3. Baza zmigruje się sama. Wszyscy muszą zalogować się ponownie.
+4. Sprawdź stare importy: nazwiska z encjami (np. `&apos;`) — wgraj plik ponownie; błędny poziom — popraw w panelu; puste zawody — usuń. Ponowny import to nowe zawody: trzeba je przypisać, zmapować dywizje i powtórzyć ręczne łączenie zawodników.
+5. Zmień hasło, jeśli instancja używa danych logowania ze starej dokumentacji.
+
+Usunięte adresy: `/api/set-language`, `/api/translations`, `/api/analyze`, `/api/analyze-local`, `/api/check-local`. Tłumaczenia są pod `/static/i18n/{lang}.json`, a pliki wgrywa się w panelu; aplikacja nie wykrywa już sama `WinMSS.cab`.
+
+## Rozwój i testy
 
 ```bash
-python3 app.py
-# → przeglądarka otworzy się na http://localhost:5000
+pip install -r requirements-dev.txt        # wymaga Pythona 3.11+
+python3 -m pytest tests/ --cov             # próg pokrycia 85% (.coveragerc)
 ```
 
-### W kontenerze Docker
-
-#### Opcja 1: Docker Compose (zalecane)
-
-```bash
-# Instancja domyślna – port 3001, domyślna nazwa kontenera
-docker-compose up --build
-
-# Lub w tle
-docker-compose up -d
-```
-
-**Uruchomienie wielu instancji na jednym VPSie:**
-
-Aby uniknąć konfliktów między instancjami, użyj flagi `-p` (project-name). Każdy projekt musi mieć unikalną nazwę:
-
-```bash
-# Instancja 1 – port 3001, projekt ipsc1
-CONTAINER_NAME=ipsc-app-1 PORT=3001 docker-compose -p ipsc1 up -d
-
-# Instancja 2 – port 3002, projekt ipsc2
-CONTAINER_NAME=ipsc-app-2 PORT=3002 docker-compose -p ipsc2 up -d
-
-# Instancja 3 – port 3003, projekt ipsc3
-CONTAINER_NAME=ipsc-app-3 PORT=3003 docker-compose -p ipsc3 up -d
-```
-
-**Zarządzanie instancjami:**
-
-```bash
-# Wyświetl wszystkie uruchomione kontenery
-docker ps
-
-# Zatrzymaj konkretną instancję
-docker-compose -p ipsc1 down
-
-# Podgląd logów instancji
-docker-compose -p ipsc1 logs -f
-
-# Restartuj konkretną instancję
-docker-compose -p ipsc1 restart
-```
-
-**Pourczenie flagi `-p`:**
-
-Flaga `-p` izoluje każdy projekt z jego kontenerami, sieciami i wolumenami. Bez niej wszystkie instancje dzielą ten sam project-name, co prowadzi do konfliktów i uniemożliwia uruchomienie wielu instancji jednocześnie.
-
-Każda instancja automatycznie utworzy:
-- Unikalny `config.json` (ID instancji)
-- Unikalną bazę danych (`data/{instance_id}.db`)
-- Oddzielne dane bez konfliktów
-
-Baza danych (`{instance_id}.db`) będzie przechowywana w katalogu `./data/` na hoście i **persysty pomiędzy restartami**.
-
-#### Opcja 2: Docker bezpośrednio
-
-```bash
-# Budowanie obrazu
-docker build -t ipsc:latest .
-
-# Uruchamianie kontenera
-docker run -d \
-  --name ipsc-app \
-  -p 3001:5000 \
-  -v $(pwd)/data:/app/data \
-  ipsc:latest
-
-# Zatrzymanie
-docker stop ipsc-app
-docker rm ipsc-app
-```
-
-#### Zmienne środowiskowe
-
-W `docker-compose.yml` można dostosować:
-
-| Zmienna | Opis | Domyślnie |
-|---------|------|----------|
-| `PORT` | Port hosta do mapowania | `3001` |
-| `CONTAINER_NAME` | Nazwa kontenera Docker | `ipsc-app` |
-| `SECRET_KEY` | Klucz sesji Flask (**wymagany**) | — brak domyślnego; ustaw w `.env` |
-
-**Przykład:**
-```bash
-CONTAINER_NAME=my-app PORT=8080 SECRET_KEY="moj-super-tajny-klucz" docker-compose up -d
-```
-
-## Skrypt CLI (`winmss_results.py`)
-
-Wyciąga dane z pliku `.cab` i wyświetla wyniki w terminalu.
-
-```bash
-# Zestawienie ogólne + tabele per dywizja
-python3 winmss_results.py
-
-# Tylko zestawienie ogólne
-python3 winmss_results.py --overall
-
-# Ze szczegółami per tor
-python3 winmss_results.py --stages
-
-# Ranking na każdym torze (A/B/C/D/M/PE)
-python3 winmss_results.py --stage-detail
-
-# Eksport do CSV (otwieralny w Excelu)
-python3 winmss_results.py --csv wyniki.csv
-
-# Inny plik .cab
-python3 winmss_results.py inny_mecz.cab --csv wyniki.csv
-```
-
-## Interfejs webowy (`app.py`)
-
-### Panel logowania (Admin)
-
-Dostęp do panelu administracyjnego wymaga zalogowania się.
-
-**Konto domyślne:**
-- **Login:** `bartek`
-- **Hasło:** `IP$c2023` (ZMIEŃ JE PO PIERWSZYM LOGOWANIU!)
-
-Konta użytkowników przechowywane są w bazie danych SQLite (`ipsc.db`) z zabezpieczeniem PBKDF2-SHA256.
-
-### Główna strona — przeglądarka wyników
-
-- **Wybór zawodów** — lista zapisanych zawodów w bazie; kliknięcie ładuje wyniki
-- **Nagłówek zawodów** — nazwa, data, poziom (L1/L2/L3), liczba torów i zawodników
-- **Podium** — karty top 3 z Hit Factor / punktami / czasem
-- **Zestawienie ogólne** — sortowalna tabela wszystkich zawodników; kliknięcie wiersza rozwija szczegóły torów (A/B/C/D/M/PE, HF, % w dywizji)
-- **Zakładka Dywizje** — osobne tabele per dywizja z rankingiem i % do lidera dywizji
-- **Zakładka Tory** — ranking na wybranym torze z kolorowanymi kolumnami strzelań; procenty liczone w ramach dywizji
-- **Filtry** — wyszukiwanie po nazwisku, filtr po dywizji, filtr po kategorii (Senior / Super Senior / Grand Senior / Junior / Lady / Senior Lady); filtry działają na wszystkich zakładkach włącznie z torami
-- **Recalkulacja percentages** — gdy kategoria filtrowana, percentages automatycznie przeliczane na 100% dla lidera tej kategorii w danej dywizji
-- **Eksport CSV** — generowany po stronie przeglądarki, otwieralny w Excelu (UTF-8 z BOM)
-- **Link do panelu** — przycisk w górnym rogu odsyła do `/admin`
-
-### Panel administracyjny
-
-Dostępny pod `/admin` — wymaga zalogowania.
-
-#### Tab: Zawody
-- **Wgrywanie pliku** — drag & drop lub klik na formularz; automatyczne wykrywanie `WinMSS.cab` w bieżącym katalogu
-- **Lista zawodów** — tabela wszystkich zapisanych zawodów (ID, nazwa, data, poziom)
-- **Usuwanie zawodów** — przyciski do usunięcia pojedynczych zawodów z bazy
-
-#### Tab: Zawodnicy
-- **Edycja danych zawodnika** — wybór zawodów, następnie edycja dla każdego zawodnika:
-  - Imię i nazwisko
-  - Kategoria (Senior / Super Senior / Grand Senior / Junior / Lady / Senior Lady)
-- **Lista zawodników** — tabelariczny przegląd wszystkich zawodników z zawodów
-- **Zapisywanie zmian** — przycisk "Zapisz" dla każdego zawodnika, zmiany natychmiast wpływają na rankingi
-
-#### Tab: Ranking
-- **Dodawanie rankingu** — nazwa rankingu + wybór wielu zawodów, które tworzą grupę rankingową
-- **Edycja rankingu** — zmiana nazwy oraz przypisanych zawodów
-- **Usuwanie rankingu** — możliwe tylko wtedy, gdy ranking nie ma przypisanych zawodów
-- **Lista rankingów** — podgląd nazw, liczby zawodów i pełnych przypisań do rankingu
-
-#### Tab: Użytkownicy
-- **Zmiana hasła** — formularz do zmiany hasła zalogowanego użytkownika (wymaga starego hasła)
-- **Zarządzanie użytkownikami** — tabela wszystkich użytkowników z labelką "Ty" dla zalogowanego
-  - Tworzenie nowego użytkownika (login + hasło)
-  - Usuwanie użytkownika (zabezpieczenie — ostatného użytkownika nie można usunąć)
-
-### Dane zawodnika
-
-| Pole | Opis |
-|------|------|
-| Miejsce | Ranking ogólny (overall HF) |
-| Nr | Numer startowy |
-| Nazwisko Imię | Dane zawodnika |
-| Dywizja | Open / Standard / Standard Manual / Modified |
-| Kategoria | Senior / Super Senior / Grand Senior / Junior / Lady / Senior Lady |
-| Pkt łącznie | Suma punktów ze wszystkich torów |
-| Czas łącznie | Suma czasów |
-| HF Overall | Hit Factor = punkty / czas |
-| % lidera | Procent do najlepszego HF |
-
-## Baza danych (`database.py`)
-
-Aplikacja wykorzystuje SQLite do przechowywania zawodów i zarządzania użytkownikami.
-
-### Konfiguracja instancji (`data/config.json`)
-
-Każda instancja automatycznie generuje unikalny ID przy pierwszym uruchomieniu i zapisuje go w pliku konfiguracyjnym:
-
-```json
-{
-  "instance_id": "a1b2c3d4",
-  "created_at": "2026-03-26T10:30:00"
-}
-```
-
-**Pole konfiguracji:**
-- **instance_id** — losowy 8-znakowy identyfikator (pierwsze 8 znaków UUID, np. `"a1b2c3d4"`)
-- **created_at** — znacznik czasu pierwszego uruchomienia instancji
-
-**Nazwanie bazy danych:**
-
-Baza danych jest automatycznie tworzona w folderze `data/` z nazwą opartą na `instance_id` z `config.json`:
+Testy w przeglądarce używają na Windows Edge; na Linuksie zainstaluj `cabextract` i uruchom `python -m playwright install --with-deps chromium`. Zasada projektu: spec → test → kod ([README_SSD.md](README_SSD.md)).
 
 ```
-data/{instance_id}.db
+app.py                 # konfiguracja Flaska, nagłówki bezpieczeństwa
+routes/                # public.py, admin.py, admin_api.py, common.py
+database.py            # SQLite, migracje, użytkownicy
+ranking.py             # ranking i łączenie zawodników
+match_import.py        # prepare_match(): .cab → dane zawodów
+winmss_results.py      # parser .cab i CLI
+templates/  static/    # HTML, JavaScript (static/js/), tłumaczenia (static/i18n/)
+spec/                  # openapi.yaml, schematy, ADR, opisy przepływów
+tests/
 ```
 
-Na przykład, jeśli `instance_id = "a1b2c3d4"`, baza będzie: `data/a1b2c3d4.db`
+Content-Security-Policy nie dopuszcza skryptów wbudowanych w HTML: zamiast `onclick` używaj atrybutów `data-action` i `data-confirm`.
 
-Plik `config.json` **persysty** między restartami kontenera (znajduje się w tomie Docker), dlatego wszystkie dane pozostają nienaruszone.
-To rozwiązanie pozwala na uruchomienie kilka instancji na jednym VPSie bez konfliktów — każda ma swoją bazę danych z unikalną nazwą.
+## Bezpieczeństwo
 
-### Tabela: `matches`
-
-```sql
-CREATE TABLE matches (
-    id INTEGER PRIMARY KEY,
-    name TEXT NOT NULL,
-    date TEXT,
-    level INTEGER,
-    data_json TEXT NOT NULL,
-    created_at TEXT DEFAULT (datetime('now'))
-)
-```
-
-- **id** — unikalny identyfikator zawodów
-- **name** — nazwa zawodów (z THEMATCH.XML)
-- **date** — data (YYYY-MM-DD)
-- **level** — poziom (1-3)
-- **data_json** — pełne dane JSON (ustrukturyzowane wyniki, etapy, zawodnicy)
-- **created_at** — znacznik czasu dodania
-
-### Tabela: `rankings`
-
-```sql
-CREATE TABLE rankings (
-  id INTEGER PRIMARY KEY,
-  name TEXT UNIQUE NOT NULL,
-  created_at TEXT DEFAULT (datetime('now')),
-  updated_at TEXT DEFAULT (datetime('now'))
-)
-```
-
-- **id** — unikalny identyfikator rankingu
-- **name** — nazwa grupy rankingowej
-- **created_at** — znacznik czasu utworzenia
-- **updated_at** — znacznik czasu ostatniej edycji
-
-### Tabela: `ranking_matches`
-
-```sql
-CREATE TABLE ranking_matches (
-  ranking_id INTEGER NOT NULL,
-  match_id INTEGER NOT NULL,
-  created_at TEXT DEFAULT (datetime('now')),
-  PRIMARY KEY (ranking_id, match_id)
-)
-```
-
-- **ranking_id** — powiązanie z tabelą `rankings`
-- **match_id** — powiązanie z tabelą `matches`
-- **created_at** — znacznik czasu przypisania zawodów do rankingu
-
-### Tabela: `users`
-
-```sql
-CREATE TABLE users (
-    id INTEGER PRIMARY KEY,
-    username TEXT UNIQUE NOT NULL,
-    password_hash TEXT NOT NULL,
-    created_at TEXT DEFAULT (datetime('now'))
-)
-```
-
-- **id** — unikalny identyfikator użytkownika
-- **username** — login (unikatowy)
-- **password_hash** — SHA-256 hash hasła
-- **created_at** — znacznik czasu utworzenia
-
-**Funkcje:**
-- `add_user(username, password_hash)` — tworzy użytkownika
-- `verify_user(username, password_hash)` — weryfikuje hasło (timing-safe comparison)
-- `list_users()` — pobiera listę wszystkich użytkowników
-- `delete_user(user_id)` — usuwa użytkownika (zapobiega usunięciu ostatniego)
-- `change_password(user_id, password_hash)` — zmienia hasło
-- `list_rankings()` — zwraca listę rankingów z przypisanymi zawodami
-- `add_ranking(name, match_ids)` — tworzy ranking i przypisuje zawody
-- `update_ranking(ranking_id, name, match_ids)` — aktualizuje ranking i jego przypisania
-- `delete_ranking(ranking_id)` — usuwa pusty ranking
-
-## API Routes
-
-### Public
-
-| Route | Metoda | Opis |
-|-------|--------|------|
-| `/` | GET | Główna strona (przeglądarka wyników) |
-
-### Zalogowany użytkownik (admin)
-
-| Route | Metoda | Opis |
-|-------|--------|------|
-| `/admin` | GET | Panel administracyjny |
-| `/admin/login` | GET, POST | Logowanie |
-| `/admin/logout` | GET | Wylogowanie |
-| `/admin/upload` | POST | Wgranie pliku .cab |
-| `/admin/delete/<id>` | POST | Usunięcie zawodów |
-| `/admin/rankings` | POST | Dodanie rankingu |
-| `/admin/rankings/<id>` | POST | Edycja rankingu |
-| `/admin/rankings/<id>/delete` | POST | Usunięcie pustego rankingu |
-| `/admin/api/competitors/<match_id>` | GET | Lista zawodników z zawodów (JSON) |
-| `/admin/api/competitors/<match_id>` | POST | Edycja imienia, nazwiska, kategorii zawodnika |
-| `/admin/api/competitors/<match_id>/<comp_id>` | DELETE | Usunięcie zawodnika z zawodów |
-| `/admin/users` | GET | Lista użytkowników (API JSON) |
-| `/admin/users` | POST | Tworzenie użytkownika |
-| `/admin/users/<id>` | POST | Usunięcie użytkownika |
-| `/admin/change-password` | POST | Zmiana hasła |
-
-### API Danych (JSON)
-
-| Route | Metoda | Opis |
-|-------|--------|------|
-| `/api/matches` | GET | Lista dostępnych zawodów |
-| `/api/match/<id>` | GET | Dane konkretnych zawodów |
-
-## Mapowanie dywizji (Shotgun)
-
-| DivId | Dywizja |
-|-------|---------|
-| 10 | Open |
-| 11 | Standard |
-| 12 | Standard Manual |
-| 13 | Modified |
-
-Mapowanie można zmienić w `winmss_results.py` → słownik `DIVISION_NAMES`.
-
-## Mapowanie kategorii (WinMSS)
-
-| CatId | Kategoria |
-|-------|-----------|
-| 0 | (pusta) |
-| 1 | Lady |
-| 2 | Junior |
-| 3 | Senior |
-| 4 | Super Senior |
-| 5 | Super Junior |
-
-**Dodatkowe kategorie wspierane przez system (bez mapowania z WinMSS):**
-- Grand Senior
-- Senior Lady
-
-Kategorie można edytować lub przypisywać ręcznie w panelu administracyjnym (Tab: Zawodnicy).
-
-Mapowanie można zmienić w `winmss_results.py` → słownik `CATEGORY_NAMES`.
-
-## Pliki XML w archiwum `.cab`
-
-| Plik | Zawartość |
-|------|-----------|
-| `THEMATCH.XML` | Dane zawodów (nazwa, data, poziom) |
-| `MEMBER.XML` | Baza zawodników |
-| `ENROLLED.XML` | Rejestracja na zawody (dywizja, kategoria, eskwadra) |
-| `STAGE.XML` | Definicje torów (nazwa, max punkty, typ) |
-| `SCORE.XML` | Wyniki strzelań (A/B/C/D/M/PE, czas, HF) |
-| `CLUB.XML` | Kluby |
-| `SQUAD.XML` | Eskwadry |
-| `TEAM.XML` | Drużyny |
-| `CLASSIFY.XML` | Klasyfikacje zawodników |
-| `TAG.XML` | Tagi (np. RO) |
-
-## Wielojęzyczność
-
-Aplikacja wspiera dynamiczną zmianę języka bez przeładowania strony. Dostępne są następujące języki:
-
-- 🇵🇱 Polski
-- 🇬🇧 English
-- 🇩🇪 Deutsch
-- 🇨🇿 Čeština
-- 🇫🇷 Français
-
-Szczegółowa dokumentacja dotycząca implementacji wielojęzyczności dostępna jest w pliku [MULTILINGUALITY.md](MULTILINGUALITY.md).
+Jak zgłosić podatność: [SECURITY.md](SECURITY.md).
 
 ## Licencja
 
-Niniejsze oprogramowanie jest udostępniane **za darmo** na zasadzie "jest jaki jest". Pełne warunki licencji dostępne są w pliku [LICENSE.md](LICENSE.md).
+Oprogramowanie jest udostępniane **za darmo**, „jak jest” — pełne warunki w [LICENSE.md](LICENSE.md).
 
-### Ważne:
-- **Brak gwarancji** — autor nie odpowiada za żadne błędy lub szkody
-- **Każdy użytkownik** korzysta z oprogramowania **na własną odpowiedzialność**
-- **Wymóg zachowania** — sekcja "Śledź nas w mediach społecznych" musi pozostać na głównej stronie aplikacji
-
-Dostępna również [wersja angielska licencji](LICENSE_EN.md).
+- **Brak gwarancji** — autor nie odpowiada za błędy ani szkody.
+- Korzystasz **na własną odpowiedzialność**.
+- **Wymóg zachowania** — sekcja „Śledź nas w mediach społecznych” z linkami autora musi pozostać w widocznym miejscu na głównej stronie aplikacji.
