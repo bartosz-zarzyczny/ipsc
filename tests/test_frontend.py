@@ -2,6 +2,7 @@
 Testy stron w przeglądarce (PLAN.md P1). Wymagają pakietu playwright oraz
 przeglądarki Edge albo Chromium i dostępu do CDN; bez nich są pomijane.
 """
+import csv
 import threading
 
 import pytest
@@ -137,3 +138,28 @@ def test_delete_confirmation_survives_quotes_and_messages_show(server, page):
     page.wait_for_selector(".alert-success:has-text(\"Ranking dodany\")")
     page.wait_for_selector("#rankings.active")
     assert page.errors == []
+
+
+# --- P1.11 ------------------------------------------------------------------
+
+def _download_csv(page):
+    with page.expect_download() as info:
+        page.evaluate("downloadCSV()")
+    with open(info.value.path(), encoding="utf-8-sig", newline="") as f:
+        return list(csv.reader(f))
+
+
+def test_csv_export_neutralises_formulas(server, page):
+    formulas = ["=HYPERLINK(\"http://example.com\")", "+1+1", "-2+3", "@SUM(A1)"]
+    match_id = _save_match(
+        [_competitor(i, name, name) for i, name in enumerate(formulas, 1)]
+    )
+    ranking_id = db.add_ranking("Liga", [match_id])
+
+    for query in (f"match={match_id}", f"ranking={ranking_id}"):
+        _open(page, f"{server}/?{query}")
+        page.wait_for_selector("#overall-body tr")
+        header, *rows = _download_csv(page)
+        for column in ("Zawodnik", "Dywizja"):
+            values = sorted(row[header.index(column)] for row in rows)
+            assert values == sorted("'" + name for name in formulas)

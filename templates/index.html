@@ -1751,6 +1751,13 @@ function highlightTab(tab) {
 /* ═══════════════════════════════════════════════════════════════════════════
    CSV EXPORT (client-side)
 ═══════════════════════════════════════════════════════════════════════════ */
+// Arkusz traktuje tekst zaczynający się od = + - @ jako formułę
+function csvCell(v) {
+  let s = String(v ?? '');
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?%?$/.test(s)) s = "'" + s;
+  return `"${s.replace(/"/g,'""')}"`;
+}
+
 function downloadCSV() {
   if (!G.data) return;
 
@@ -1779,7 +1786,7 @@ function downloadCSV() {
     ]);
 
     csv = [head, ...rows]
-      .map(r => r.map(v => `"${String(v ?? '').replace(/"/g,'""')}"`).join(','))
+      .map(r => r.map(csvCell).join(','))
       .join('\r\n');
 
     filename = (G.rankingInfo.name.replace(/[^\w\s-]/g,'').trim() || 'ranking') + '.csv';
@@ -1811,7 +1818,7 @@ function downloadCSV() {
     ]);
 
     csv = [head, ...rows]
-      .map(r => r.map(v => `"${String(v ?? '').replace(/"/g,'""')}"`).join(','))
+      .map(r => r.map(csvCell).join(','))
       .join('\r\n');
 
     filename = (G.data.match.name.replace(/[^\w\s-]/g,'').trim() || 'wyniki') + '.csv';

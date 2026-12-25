@@ -116,7 +116,8 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
   - Gdzie: [app.py](app.py#L478) (także linie 504 i 525)
   - Poprawka: logować wyjątek, użytkownikowi pokazać ogólny komunikat (`flash`). Parametry `?error=` i `?success=` pozwalają też podrzucić dowolny komunikat w linku.
 
-- [ ] **P1.11 Formuły w eksporcie CSV** 🔍
+- [x] **P1.11 Formuły w eksporcie CSV** 🔍
+  - **Zrobione:** teksty zaczynające się od `= + - @` (oraz tabulacji i CR) dostają apostrof; liczby bez zmian.
   - Gdzie: [templates/index.html](templates/index.html#L1916), `downloadCSV()`
   - Poprawka: wartości tekstowe zaczynające się od `= + - @` poprzedzać apostrofem.
 
