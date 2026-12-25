@@ -2,9 +2,25 @@
 
 ## Kontekst
 
-Projekt to aplikacja Flask 2.3.3 + SQLite zarządzająca wynikami zawodów IPSC. Logika biznesowa jest solidna, jednak brakuje specyfikacji, testów i ujednoliconych kontraktów API. SDD wprowadzamy przyrostowo przez 6 faz.
+Projekt to aplikacja Flask + SQLite zarządzająca wynikami zawodów IPSC. Na początku brakowało specyfikacji, testów i ujednoliconych kontraktów API; SDD wprowadziliśmy przyrostowo w 6 fazach.
 
 **Zasada:** spec → test → (dopiero wtedy) kod dla każdej nowej funkcji.
+
+---
+
+## Stan wdrożenia
+
+| Faza | Stan | Uwagi |
+|---|---|---|
+| 0 — Infrastruktura | ✅ zrobiona | `tests/conftest.py` używa tymczasowego pliku SQLite zamiast `:memory:`; dodatek `flask[testing]` nie istnieje i został usunięty |
+| 1 — Schematy JSON | ✅ zrobiona | doszedł `spec/schemas/standings.json`; `_error_response()` jest w `routes/common.py` |
+| 2 — OpenAPI | ✅ zrobiona | `spec/openapi.yaml` obejmuje wszystkie trasy aplikacji; `/api/translations` zostało usunięte |
+| 3 — ADR | ✅ zrobiona | ADR 001–004, zwykły Markdown |
+| 4 — Testy kontraktowe | ◐ prawie cała | nie ma `tests/fixtures/sample_ranking.json`; przywracanie filtrów z adresu (`?div=`) nie ma testu (samo `?match=` i `?ranking=` obejmują testy w przeglądarce) |
+| 5 — Opisy przepływów | ✅ zrobiona | diagramy i listy kroków zamiast formatu Given/When/Then |
+| 6 — CI | ✅ plik gotowy | `.github/workflows/ci.yml`; nie był jeszcze uruchomiony dla zmian z gałęzi `fix/plan-poprawki` |
+
+Dalsza część to pierwotny plan (zachowany jako historia decyzji). Refaktoryzacja `_prepare()` i testy w przeglądarce, wtedy poza zakresem, zostały zrobione później (`match_import.prepare_match()`, `tests/test_frontend.py`).
 
 ---
 
@@ -48,7 +64,7 @@ ipsc/
 
 ## Fazy
 
-### Faza 0 — Infrastruktura *(blokuje wszystko)*
+### Faza 0 — Infrastruktura *(blokuje wszystko)* ✅
 
 1. Wydzielić `requirements-dev.txt` z `requirements.txt`
    - Dodać: `pytest`, `jsonschema`, `schemathesis`, `flask[testing]`
@@ -57,7 +73,7 @@ ipsc/
 
 ---
 
-### Faza 1 — Schematy danych JSON Schema *(równolegle z Fazą 2)*
+### Faza 1 — Schematy danych JSON Schema *(równolegle z Fazą 2)* ✅
 
 4. `spec/schemas/match.json`
    - Udokumentować pola bloba `matches.data_json` (stages, competitors, levels)
@@ -69,7 +85,7 @@ ipsc/
 
 ---
 
-### Faza 2 — OpenAPI spec *(równolegle z Fazą 1)*
+### Faza 2 — OpenAPI spec *(równolegle z Fazą 1)* ✅
 
 7. `spec/openapi.yaml` — spec-first dla wszystkich ~35 tras:
    - Publiczne: `/api/matches`, `/api/rankings`, `/api/translations`
@@ -79,7 +95,7 @@ ipsc/
 
 ---
 
-### Faza 3 — Architecture Decision Records *(można równolegle z Fazą 4)*
+### Faza 3 — Architecture Decision Records *(można równolegle z Fazą 4)* ✅
 
 8. `spec/adr/001-sqlite-json-blobs.md`
    - Dlaczego JSON blob w SQLite zamiast tabel relacyjnych
@@ -96,7 +112,7 @@ Format: [MADR](https://adr.github.io/madr/) — pozwala na automatyczne generowa
 
 ---
 
-### Faza 4 — Testy kontraktowe *(zależy od Faz 1 + 2)*
+### Faza 4 — Testy kontraktowe *(zależy od Faz 1 + 2)* ◐
 
 12. `tests/test_parser.py`
     - `winmss_results.py`: parsing XML→dict, edge cases (puste pola, nieznane dywizje, uszkodzony CAB)
@@ -112,7 +128,7 @@ Format: [MADR](https://adr.github.io/madr/) — pozwala na automatyczne generowa
 
 ---
 
-### Faza 5 — Flow docs *(można równolegle z Fazą 4)*
+### Faza 5 — Flow docs *(można równolegle z Fazą 4)* ✅
 
 16. `spec/flows/ranking-calculation.md`
     - Algorytm `_prepare()` w formacie Given/When/Then krok po kroku
@@ -124,7 +140,7 @@ Format: [MADR](https://adr.github.io/madr/) — pozwala na automatyczne generowa
 
 ---
 
-### Faza 6 — CI pipeline *(zależy od Fazy 4)*
+### Faza 6 — CI pipeline *(zależy od Fazy 4)* ✅
 
 19. `.github/workflows/ci.yml`
     - `pytest tests/` — testy kontraktowe
@@ -157,8 +173,8 @@ Format: [MADR](https://adr.github.io/madr/) — pozwala na automatyczne generowa
 
 ---
 
-## Otwarte pytania
+## Otwarte pytania — rozstrzygnięte
 
-1. **Język testów i ADR** — angielski (standard Open Source) czy polski (spójny z README)?
-2. **Schemathesis w CI** — od razu obowiązkowy krok czy opcjonalny?
-3. **Format ADR** — MADR z frontmatterem czy prosty Markdown?
+1. **Język testów i ADR:** polski (spójny z README).
+2. **Schemathesis w CI:** obowiązkowy, blokuje CI (tylko publiczne endpointy, tryb deterministyczny).
+3. **Format ADR:** prosty Markdown z listą Status / Data / Powiązane, bez frontmattera.
