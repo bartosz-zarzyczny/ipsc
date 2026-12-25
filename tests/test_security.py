@@ -234,12 +234,12 @@ def test_weak_password_is_rejected_on_change(admin_client):
 
 def test_exception_text_is_not_shown(admin_client, monkeypatch):
     import io
-    import app as app_module
+    from routes import admin as admin_routes
 
     def boom(path):
         raise ValueError("/tajna/sciezka&success=ok")
 
-    monkeypatch.setattr(app_module, "prepare_match", boom)
+    monkeypatch.setattr(admin_routes, "prepare_match", boom)
     r = admin_client.post("/admin/upload", data={
         "ranking_id": "1", "file": (io.BytesIO(b"x"), "a.cab"),
     })

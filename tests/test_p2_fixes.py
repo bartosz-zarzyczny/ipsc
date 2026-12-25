@@ -31,6 +31,8 @@ def _run_redirected(args, cwd):
 def _copy_sources(target: Path) -> None:
     for source in ROOT.glob("*.py"):
         shutil.copy(source, target / source.name)
+    shutil.copytree(ROOT / "routes", target / "routes",
+                    ignore=shutil.ignore_patterns("__pycache__"))
 
 
 def _upload(client, content: bytes, ranking_id):
@@ -158,8 +160,8 @@ def _state():
 
 class TestFailuresAreNotReportedAsSuccess:
     def test_upload_to_missing_ranking_saves_nothing(self, admin_client, monkeypatch):
-        import app as app_module
-        monkeypatch.setattr(app_module, "prepare_match", lambda path: _sample_match())
+        from routes import admin as admin_routes
+        monkeypatch.setattr(admin_routes, "prepare_match", lambda path: _sample_match())
 
         _upload(admin_client, b"MSCF", 999)
 
@@ -167,8 +169,8 @@ class TestFailuresAreNotReportedAsSuccess:
         assert _flashes(admin_client) == ["Wybrany ranking nie istnieje. Zawody nie zostały zaimportowane."]
 
     def test_upload_with_failing_assignment_is_rolled_back(self, admin_client, monkeypatch):
-        import app as app_module
-        monkeypatch.setattr(app_module, "prepare_match", lambda path: _sample_match())
+        from routes import admin as admin_routes
+        monkeypatch.setattr(admin_routes, "prepare_match", lambda path: _sample_match())
         ranking_id = db.add_ranking("Liga")
 
         def fail(*args):
@@ -237,12 +239,12 @@ class TestUserCreationErrors:
         assert self._create(admin_client, "  ") == ["Podaj login i hasło"]
 
     def test_unexpected_error_is_shown_without_details(self, admin_client, monkeypatch):
-        import app as app_module
+        from routes import admin as admin_routes
 
         def fail(*args):
             raise RuntimeError("tajne szczegóły")
 
-        monkeypatch.setattr(app_module, "add_user", fail)
+        monkeypatch.setattr(admin_routes, "add_user", fail)
         messages = self._create(admin_client, "nowy")
 
         assert messages == ["Nie udało się dodać użytkownika. Szczegóły w logu serwera."]
