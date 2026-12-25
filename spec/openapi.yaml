@@ -954,7 +954,10 @@ paths:
       tags: [admin-ui]
       operationId: createUser
       summary: Utwórz nowego użytkownika (formularz)
-      description: Przyjmuje dane formularza i przekierowuje z powrotem do panelu admina.
+      description: >
+        Przyjmuje dane formularza i przekierowuje z powrotem do panelu admina.
+        Sukces, zajęty login, za krótkie hasło lub puste pola są zgłaszane
+        komunikatem w sesji (flash).
       security:
         - sessionCookie: []
       requestBody:
@@ -981,6 +984,7 @@ paths:
       summary: Usuń użytkownika (formularz)
       description: >
         Usuwa użytkownika. Odmawia gdy jest to ostatni użytkownik w systemie.
+        Wynik (także odmowa) jest zgłaszany komunikatem w sesji (flash).
         Przekierowuje do panelu admina.
       security:
         - sessionCookie: []
@@ -1103,7 +1107,9 @@ paths:
         "302":
           description: >
             Przekierowanie do panelu admina. Wynik operacji jest przekazywany
-            komunikatem w sesji (flash), nie w adresie URL.
+            komunikatem w sesji (flash), nie w adresie URL. Zapis zawodów i przypisanie
+            do rankingu to jedna transakcja: nieistniejący ranking lub niepoprawny
+            plik oznacza, że nic nie zostało zapisane.
 
   /admin/matches/update:
     post:
@@ -1137,7 +1143,10 @@ paths:
                     type: integer
       responses:
         "302":
-          description: Przekierowanie do panelu admina.
+          description: >
+            Przekierowanie do panelu admina z komunikatem (flash). Zmiany są zapisywane
+            w całości albo wcale: nieznane zawody lub ranking, nieliczbowy mnożnik,
+            poziom albo id rankingu nie zmieniają niczego.
 
   /admin/matches/assign-rankings:
     post:
@@ -1168,14 +1177,19 @@ paths:
                     type: integer
       responses:
         "302":
-          description: Przekierowanie do panelu admina.
+          description: >
+            Przekierowanie do panelu admina z komunikatem (flash). Zmiany są zapisywane
+            w całości albo wcale: nieznane zawody lub ranking, nieliczbowy mnożnik,
+            poziom albo id rankingu nie zmieniają niczego.
 
   /admin/delete/{matchId}:
     post:
       tags: [admin-ui]
       operationId: adminDeleteMatchForm
       summary: Usuń zawody (formularz)
-      description: Usuwa zawody i przekierowuje do panelu admina.
+      description: >
+        Usuwa zawody i przekierowuje do panelu admina z komunikatem (flash),
+        także gdy takich zawodów nie ma.
       security:
         - sessionCookie: []
       parameters:

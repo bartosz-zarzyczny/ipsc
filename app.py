@@ -9,8 +9,10 @@ Otwórz:   http://localhost:5000
 from __future__ import annotations
 import json
 import logging
+import math
 import os
 import secrets
+import sqlite3
 import tempfile
 import threading
 import webbrowser
@@ -29,6 +31,9 @@ from ranking import build_standings, max_hf_by_division
 from database import (
     init_db,
     save_match,
+    update_match,
+    MatchNotFoundError,
+    RankingNotFoundError,
     list_matches,
     get_match,
     get_match_with_multiplier,
@@ -43,10 +48,6 @@ from database import (
     add_ranking,
     update_ranking,
     delete_ranking,
-    add_match_to_ranking,
-    update_match_rankings,
-    update_match_multiplier,
-    update_match_level,
     update_competitor_name,
     delete_competitor_from_match,
     get_division_mapping,
@@ -578,9 +579,10 @@ def admin_upload():
         f.save(tmp.name)
         tmp.close()
         result = _prepare(tmp.name)
-        match_id = save_match(result)
-        # Przypisz zawody do wybranego rankingu
-        add_match_to_ranking(ranking_id, match_id)
+        # Zapis zawodów i przypisanie do rankingu to jedna transakcja
+        save_match(result, ranking_id=ranking_id)
+    except RankingNotFoundError:
+        return _admin_redirect("Wybrany ranking nie istnieje. Zawody nie zostały zaimportowane.")
     except CabError as exc:
         app.logger.warning("Odrzucony plik .cab: %s", exc)
         return _admin_redirect(f"Nie zaimportowano pliku: {exc}")
@@ -592,30 +594,39 @@ def admin_upload():
     return _admin_redirect("Zawody zaimportowane i przypisane do rankingu", "success")
 
 
+def _save_match_form(with_level: bool):
+    """Wspólna obsługa formularzy edycji zawodów: wszystko albo nic."""
+    match_id = request.form.get("match_id", type=int)
+    if not match_id:
+        return _admin_redirect("Brak ID zawodów")
+
+    try:
+        ranking_ids = [int(value) for value in request.form.getlist("ranking_ids")]
+        multiplier = float(request.form.get("multiplier", "").strip() or 1.0)
+        level = int(request.form.get("level", "").strip() or 1) or 1 if with_level else None
+        if not math.isfinite(multiplier):
+            raise ValueError("mnożnik spoza zakresu")
+    except ValueError:
+        return _admin_redirect("Nieprawidłowe dane formularza. Niczego nie zmieniono.")
+
+    try:
+        update_match(match_id, ranking_ids, multiplier, level)
+    except MatchNotFoundError:
+        return _admin_redirect("Nie znaleziono zawodów")
+    except RankingNotFoundError:
+        return _admin_redirect("Wybrany ranking nie istnieje. Niczego nie zmieniono.")
+    except Exception:
+        app.logger.exception("Błąd aktualizacji zawodów")
+        return _admin_redirect("Nie udało się zaktualizować zawodów. Szczegóły w logu serwera.")
+
+    return _admin_redirect("Zawody zaktualizowane", "success")
+
+
 @app.route("/admin/matches/update", methods=["POST"])
 @admin_required
 def admin_update_match():
     """Update match level, ranking assignments and multiplier."""
-    match_id = request.form.get("match_id", type=int)
-    level = request.form.get("level", type=int) or 1
-    ranking_ids = request.form.getlist("ranking_ids")
-    multiplier = request.form.get("multiplier", default=1.0, type=float)
-    
-    if not match_id:
-        return _admin_redirect("Brak ID zawodów")
-    
-    try:
-        # Aktualizuj level
-        update_match_level(match_id, level)
-        
-        # Aktualizuj ranking assignments i multiplier
-        update_match_rankings(match_id, ranking_ids)
-        update_match_multiplier(match_id, multiplier)
-    except Exception:
-        app.logger.exception("Błąd aktualizacji zawodów")
-        return _admin_redirect("Nie udało się zaktualizować zawodów. Szczegóły w logu serwera.")
-    
-    return _admin_redirect("Zawody zaktualizowane", "success")
+    return _save_match_form(with_level=True)
 
 
 # Zachowaj stary endpoint dla kompatybilności
@@ -623,30 +634,15 @@ def admin_update_match():
 @admin_required
 def admin_assign_rankings():
     """Update ranking assignments and multiplier for a match."""
-    match_id = request.form.get("match_id", type=int)
-    ranking_ids = request.form.getlist("ranking_ids")
-    multiplier = request.form.get("multiplier", default=1.0, type=float)
-    
-    if not match_id:
-        return _admin_redirect("Brak ID zawodów")
-    
-    try:
-        update_match_rankings(match_id, ranking_ids)
-        update_match_multiplier(match_id, multiplier)
-    except Exception:
-        app.logger.exception("Błąd aktualizacji zawodów")
-        return _admin_redirect("Nie udało się zaktualizować zawodów. Szczegóły w logu serwera.")
-    
-    return _admin_redirect("Zawody zaktualizowane", "success")
+    return _save_match_form(with_level=False)
 
 
 @app.route("/admin/delete/<int:match_id>", methods=["POST"])
 @admin_required
 def admin_delete(match_id):
-    delete_match(match_id)
-    return redirect(url_for("admin_panel"))
-
-
+    if not delete_match(match_id):
+        return _admin_redirect("Nie znaleziono zawodów")
+    return _admin_redirect("Zawody usunięte", "success")
 
 
 @app.route("/admin/rankings", methods=["POST"])
@@ -719,26 +715,30 @@ def admin_create_user():
     password = request.form.get("password", "")
     
     if not username or not password:
-        return redirect(url_for("admin_panel"))
-    
+        return _admin_redirect("Podaj login i hasło", tab="users")
+
     error = _password_error(password)
     if error:
         return _admin_redirect(error, tab="users")
-    
+
     try:
         add_user(username, password)
+    except sqlite3.IntegrityError:
+        return _admin_redirect("Użytkownik o takim loginie już istnieje", tab="users")
     except Exception:
-        pass  # Username already exists or other error
-    
-    return redirect(url_for("admin_panel"))
+        app.logger.exception("Błąd tworzenia użytkownika")
+        return _admin_redirect("Nie udało się dodać użytkownika. Szczegóły w logu serwera.", tab="users")
+
+    return _admin_redirect("Użytkownik dodany", "success", tab="users")
 
 
 @app.route("/admin/users/<int:user_id>", methods=["POST"])
 @admin_required
 def admin_delete_user(user_id):
     """Delete a user."""
-    delete_user(user_id)
-    return redirect(url_for("admin_panel"))
+    if not delete_user(user_id):
+        return _admin_redirect("Nie usunięto: konto nie istnieje albo jest ostatnie", tab="users")
+    return _admin_redirect("Użytkownik usunięty", "success", tab="users")
 
 
 @app.route("/admin/change-password", methods=["POST"])

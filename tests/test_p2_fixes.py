@@ -153,3 +153,109 @@ class TestInvalidCab:
         assert response.status_code == 400
         assert response.get_json()["code"] == "invalid_cab"
         assert db.list_matches() == []
+
+
+# --- P2.1, P2.4 --------------------------------------------------------------
+
+def _sample_match():
+    return {"match": {"name": "M", "date": "2026-01-01", "level": 2}, "stages": [], "competitors": []}
+
+
+def _state():
+    return [(m["level"], m["multiplier"], m["ranking_ids"]) for m in db.list_matches()]
+
+
+class TestFailuresAreNotReportedAsSuccess:
+    def test_upload_to_missing_ranking_saves_nothing(self, admin_client, monkeypatch):
+        import app as app_module
+        monkeypatch.setattr(app_module, "_prepare", lambda path: _sample_match())
+
+        _upload(admin_client, b"MSCF", 999)
+
+        assert db.list_matches() == []
+        assert _flashes(admin_client) == ["Wybrany ranking nie istnieje. Zawody nie zostały zaimportowane."]
+
+    def test_upload_with_failing_assignment_is_rolled_back(self, admin_client, monkeypatch):
+        import app as app_module
+        monkeypatch.setattr(app_module, "_prepare", lambda path: _sample_match())
+        ranking_id = db.add_ranking("Liga")
+
+        def fail(*args):
+            raise RuntimeError("błąd zapisu")
+
+        monkeypatch.setattr(db, "_assign", fail)
+        _upload(admin_client, b"MSCF", ranking_id)
+
+        assert db.list_matches() == []
+        assert "Nie udało się" in _flashes(admin_client)[0]
+
+    @pytest.mark.parametrize("url", ["/admin/matches/update", "/admin/matches/assign-rankings"])
+    @pytest.mark.parametrize("changes", [
+        {"ranking_ids": "999"},
+        {"ranking_ids": "abc"},
+        {"multiplier": "dużo"},
+        {"multiplier": "nan"},
+    ])
+    def test_bad_update_changes_nothing(self, admin_client, url, changes):
+        ranking_id = db.add_ranking("Liga")
+        match_id = db.save_match(_sample_match(), ranking_id=ranking_id)
+        before = _state()
+
+        form = {"match_id": match_id, "level": "3", "multiplier": "2.0",
+                "ranking_ids": str(ranking_id), **changes}
+        admin_client.post(url, data=form)
+
+        assert _state() == before
+        assert _flashes(admin_client) != ["Zawody zaktualizowane"]
+
+    def test_good_update_is_saved(self, admin_client):
+        ranking_id = db.add_ranking("Liga")
+        match_id = db.save_match(_sample_match())
+
+        admin_client.post("/admin/matches/update", data={
+            "match_id": match_id, "level": "3", "multiplier": "0", "ranking_ids": str(ranking_id)})
+
+        assert _state() == [(3, 0.0, [ranking_id])]
+        assert _flashes(admin_client) == ["Zawody zaktualizowane"]
+
+    @pytest.mark.parametrize("url", ["/admin/matches/update", "/admin/delete/999"])
+    def test_missing_match(self, admin_client, url):
+        admin_client.post(url, data={"match_id": "999"})
+        assert _flashes(admin_client) == ["Nie znaleziono zawodów"]
+
+    @pytest.mark.parametrize("call", [
+        lambda: db.update_match_level(999, 2),
+        lambda: db.update_match_multiplier(999, 2.0),
+        lambda: db.update_match_rankings(999, []),
+        lambda: db.add_match_to_ranking(999, 999),
+    ])
+    def test_database_functions_report_missing_match(self, app, call):
+        assert call() is False
+
+
+class TestUserCreationErrors:
+    def _create(self, client, username, password="dlugie-haslo"):
+        client.post("/admin/users", data={"username": username, "password": password})
+        return _flashes(client)
+
+    def test_success_and_taken_login(self, admin_client):
+        assert self._create(admin_client, "nowy") == ["Użytkownik dodany"]
+        assert self._create(admin_client, "nowy") == ["Użytkownik o takim loginie już istnieje"]
+
+    def test_empty_login(self, admin_client):
+        assert self._create(admin_client, "  ") == ["Podaj login i hasło"]
+
+    def test_unexpected_error_is_shown_without_details(self, admin_client, monkeypatch):
+        import app as app_module
+
+        def fail(*args):
+            raise RuntimeError("tajne szczegóły")
+
+        monkeypatch.setattr(app_module, "add_user", fail)
+        messages = self._create(admin_client, "nowy")
+
+        assert messages == ["Nie udało się dodać użytkownika. Szczegóły w logu serwera."]
+
+    def test_deleting_missing_user_reports_error(self, admin_client):
+        admin_client.post("/admin/users/999")
+        assert "Nie usunięto" in _flashes(admin_client)[0]
