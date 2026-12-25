@@ -5,6 +5,7 @@ SQLite database for persisting match results.
 
 from __future__ import annotations
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -674,7 +675,6 @@ def add_user(username: str, raw_password: str) -> int:
 def verify_user(username: str, raw_password: str) -> int | None:
     """Verify username/password. Supports werkzeug hashes and legacy SHA-256.
     Auto-upgrades legacy hashes to werkzeug PBKDF2 on successful login."""
-    import hmac as _hmac
     with _db() as conn:
         row = conn.execute(
             "SELECT id, password_hash FROM users WHERE username = ?", (username,)
@@ -692,7 +692,7 @@ def verify_user(username: str, raw_password: str) -> int | None:
 
     # Legacy: 64-char hex SHA-256 — verify and auto-upgrade
     sha_hash = hashlib.sha256(raw_password.encode()).hexdigest()
-    if _hmac.compare_digest(sha_hash, stored_hash):
+    if hmac.compare_digest(sha_hash, stored_hash):
         new_hash = generate_password_hash(raw_password, method="pbkdf2:sha256")
         with _db(write=True) as conn:
             # Tylko jeśli hasło nie zostało w międzyczasie zmienione

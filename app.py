@@ -7,10 +7,10 @@ Otwórz:   http://localhost:5000
 """
 
 from __future__ import annotations
-import json
 import logging
 import math
 import os
+import re
 import secrets
 import sqlite3
 import tempfile
@@ -278,8 +278,6 @@ def _prepare(cab_path: str) -> dict:
 
     # Wyodrębnij level z nazwy (szukaj różnych formatów)
     match_name = match_info.get("MatchName", "")
-    import re
-    
     def roman_to_int(roman):
         """Konwertuj cyfry rzymskie na arabskie"""
         roman_vals = {'I': 1, 'V': 5, 'X': 10, 'L': 50, 'C': 100, 'D': 500, 'M': 1000}
@@ -1037,8 +1035,6 @@ def admin_api_delete_standard_division(division_id):
 # ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
-    import os
-    
     # Konfiguracja dla lokalnego uruchamiania vs Docker
     is_docker = os.path.exists('/.dockerenv')
     
