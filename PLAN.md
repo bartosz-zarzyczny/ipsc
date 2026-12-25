@@ -69,6 +69,9 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
   - Problem: pusta kategoria w edycji zawodnika oznaczała „bez zmian”, choć `openapi.yaml` mówi, że brak kategorii.
   - **Zrobione:** pusty tekst usuwa kategorię; pominięcie pola lub `null` zostawia ją bez zmian.
 
+- [x] **P0.11 Lista poziomów w panelu oferowała „Level 0”, który zapisywał się jako 1** ✅
+  - **Zrobione:** opcja usunięta (kontrakt dopuszcza 1–5), serwer odrzuca wartości spoza zakresu.
+
 ---
 
 ## P1 — Bezpieczeństwo
@@ -247,6 +250,16 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
 - [x] **P3.21** [README_SSD.md](README_SSD.md): oznaczyć wykonane fazy i rozstrzygnąć otwarte pytania. 🔍
   - **Zrobione:** tabela stanu faz (faza 4 prawie cała: brak `sample_ranking.json` i testu przywracania `?div=`), otwarte pytania rozstrzygnięte zgodnie z tym, co jest w repozytorium.
 
+
+### Znalezione w trakcie prac
+
+- [x] **P3.22** Strona publiczna ustawiała `<html lang="cz">` zamiast `cs`. 🔍
+  - **Zrobione:** poprawione w `static/js/index.js`.
+- [ ] **P3.23** Część tekstów strony publicznej (np. nagłówki CSV) i cały panel są tylko po polsku. 🔍
+  - **Niezrobione:** to brakujące tłumaczenia, do zaplanowania osobno; opisane w README i MULTILINGUALITY.
+- [ ] **P3.24** Z pliku `CLUB.XML` w prawdziwym `.cab` parser odczytuje 0 wierszy. 🔍
+  - **Niezrobione:** przyczyny nie badano; aplikacja nie używa klubów.
+
 ---
 
 ## Proponowana kolejność
@@ -260,3 +273,54 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
 | 5 | P1.5–P1.12 | utwardzenie |
 | 6 | P2 | niezawodność i Docker |
 | 7 | reszta P3 | porządki |
+
+---
+
+## Podsumowanie: co się udało, a co nie
+
+Prace wykonane na gałęzi `fix/plan-poprawki` (bez pusha). Ostatni przebieg: **374 testy przechodzą** (Windows, Python 3.11, z testami w przeglądarce Edge).
+
+### Zrobione
+
+| Obszar | Punkty | Najważniejsze |
+|---|---|---|
+| Poprawność wyników | P0.1–P0.7, P0.9–P0.11 | ranking liczony na serwerze, DSQ per mecz, łączenie dywizji i zawodników, parser, poziom zawodów |
+| Bezpieczeństwo | P1.1–P1.3, P1.5–P1.12 | XSS, sesje, nowe wersje zależności, CSP i SRI |
+| Niezawodność | P2.1–P2.12 | walidacja importu, transakcje i migracje, Docker z gunicornem, start na Windows |
+| Kod i testy | P3.1–P3.6, P3.8–P3.13 | podział na moduły i blueprinty, JS w `static/`, progi pokrycia |
+| Dokumentacja | P3.14–P3.22 | README i MULTILINGUALITY w pięciu językach, `spec/`, SECURITY.md |
+
+### Nie zrobione lub zrobione częściowo
+
+| Punkt | Czego brakuje | Kto / co jest potrzebne |
+|---|---|---|
+| P0.8 | nazwy dywizji dla broni innych niż shotgun | pliki WinMSS z takich zawodów i decyzja organizatora |
+| P1.4 | zmiana starego hasła na działających instancjach (zostaje w historii gita) | właściciel |
+| P3.7 | usunięcie obsługi haseł SHA-256 | potwierdzenie, że wszystkie instancje przeszły na PBKDF2 |
+| P3.23 | tłumaczenia panelu i części strony publicznej | osobne zadanie |
+| P3.24 | pusty odczyt `CLUB.XML` | osobne zadanie, niski priorytet |
+
+### Niezweryfikowane
+
+- Budowa obrazu Dockera, kontener, gunicorn i healthcheck w kontenerze (na tym komputerze nie ma Dockera ani WSL).
+- Rozpakowywanie przez `cabextract` (ścieżka Linux i Docker).
+- CI w GitHub Actions dla tej gałęzi.
+- Migracja prawdziwej starej bazy (sprawdzona na bazach odtworzonych ze schematów z historii gita).
+- Treść PDF po podziale JS na pliki (PDF się generuje, zawartości nie porównywano).
+- Merytoryczna poprawność tłumaczeń dokumentacji (CZ, DE, FR).
+
+### Przed wdrożeniem
+
+1. Zrobić kopię katalogu `data/` — schemat bazy migruje się przy starcie.
+2. Ustawić `SECRET_KEY` (w obrazie wymagany); za HTTPS także `SESSION_COOKIE_SECURE=1`.
+3. Po aktualizacji wszyscy logują się ponownie.
+4. Na Linuksie pliki w `./data` przejdą na UID 10001.
+5. Stare mecze z encjami w nazwiskach lub błędnym poziomem poprawić albo zaimportować ponownie; usunąć puste.
+6. Potwierdzić z organizatorem regułę DSQ (zawodnik zostaje w rankingu z pozostałymi wynikami).
+7. Włączyć „Private vulnerability reporting” w ustawieniach repozytorium (opisane w SECURITY.md).
+
+### Sprawy spoza planu
+
+- W historii gita leży `WinMSS.cab` z danymi 142 zawodników (commit `a1ad783`). Jeśli repozytorium jest publiczne, warto usunąć go z historii.
+- Usunięte endpointy `/api/set-language`, `/api/translations`, `/api/analyze`, `/api/analyze-local`, `/api/check-local`: w repozytorium nic ich nie używało, ale zewnętrznych klientów nie dało się sprawdzić.
+
