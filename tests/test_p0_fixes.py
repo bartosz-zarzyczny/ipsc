@@ -134,13 +134,13 @@ def test_equal_totals_share_place(client):
     ("Zawody L3", "0", 3),    # poziom z nazwy ma pierwszeństwo
 ])
 def test_level_fallback_is_zero_based(app, monkeypatch, name, match_level, expected):
-    import app as app_module
+    import match_import
 
     data = {"match": [{"MatchName": name, "MatchLevel": match_level}],
             "members": [], "enrolled": [], "stages": [], "scores": []}
-    monkeypatch.setattr(app_module, "load_data", lambda path: data)
+    monkeypatch.setattr(match_import, "load_data", lambda path: data)
 
-    assert app_module._prepare("x.cab")["match"]["level"] == expected
+    assert match_import.prepare_match("x.cab")["match"]["level"] == expected
 
 
 def test_level_edited_in_admin_is_shown_in_results(admin_client):
@@ -152,7 +152,7 @@ def test_level_edited_in_admin_is_shown_in_results(admin_client):
 
 
 def test_stage_leader_ignores_disqualified_competitor(app, monkeypatch):
-    import app as app_module
+    import match_import
 
     data = {
         "match": [{"MatchName": "M", "MatchLevel": "1"}],
@@ -163,9 +163,9 @@ def test_stage_leader_ignores_disqualified_competitor(app, monkeypatch):
         "scores": [{"MemberId": "1", "StageId": "1", "FinalScore": "100", "ShootTime": "10"},
                    {"MemberId": "2", "StageId": "1", "FinalScore": "50", "ShootTime": "10"}],
     }
-    monkeypatch.setattr(app_module, "load_data", lambda path: data)
+    monkeypatch.setattr(match_import, "load_data", lambda path: data)
 
-    assert app_module._prepare("x.cab")["stages"][0]["max_hf_by_div"] == {"Open": 5.0}
+    assert match_import.prepare_match("x.cab")["stages"][0]["max_hf_by_div"] == {"Open": 5.0}
 
 
 # --- apostrofy w nazwach (po P0.4 mogą pochodzić z pliku .cab) --------------

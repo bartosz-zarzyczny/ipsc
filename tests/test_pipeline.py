@@ -1,6 +1,6 @@
 """
 Droga od pliku .cab do wyników (PLAN.md P3.8): extract_cab(), load_data(),
-_prepare() i CLI na syntetycznym archiwum z kilkoma zawodnikami i torami.
+prepare_match() i CLI na syntetycznym archiwum z kilkoma zawodnikami i torami.
 """
 import csv
 import shutil
@@ -90,9 +90,9 @@ def test_extract_cab_reports_tool_failure(tmp_path, monkeypatch):
 
 @needs_extractor
 def test_prepare_computes_places_percentages_and_stage_leaders(tmp_path):
-    from app import _prepare
+    from match_import import prepare_match
 
-    result = _prepare(_cab(tmp_path))
+    result = prepare_match(_cab(tmp_path))
 
     assert result["match"] == {"name": "Puchar testowy", "date": "2026-03-05", "level": 2}
     assert [s["name"] for s in result["stages"]] == ["Pierwszy", "Drugi"]
@@ -118,9 +118,9 @@ def test_prepare_computes_places_percentages_and_stage_leaders(tmp_path):
     ("Zawody", 5),
 ])
 def test_prepare_reads_level_from_name_before_the_field(tmp_path, name, expected):
-    from app import _prepare
+    from match_import import prepare_match
 
-    result = _prepare(_cab(tmp_path, _files(match_name=name, match_level="4")))
+    result = prepare_match(_cab(tmp_path, _files(match_name=name, match_level="4")))
 
     assert result["match"]["level"] == expected
 

@@ -212,7 +212,7 @@ def test_revolver_and_rewolwer_are_one_division_when_both_present():
 
 @pytest.mark.parametrize("attribute, expected", [(" FirearmId='3'", 3), ("", None)])
 def test_import_stores_firearm_id(client, tmp_path, attribute, expected):
-    from app import _prepare
+    from match_import import prepare_match
 
     files = winmss_files()
     files["THEMATCH.XML"] = files["THEMATCH.XML"].replace(
@@ -221,7 +221,7 @@ def test_import_stores_firearm_id(client, tmp_path, attribute, expected):
     cab = tmp_path / "m.cab"
     cab.write_bytes(build_cab(files))
 
-    match_id = db.save_match(_prepare(str(cab)))
+    match_id = db.save_match(prepare_match(str(cab)))
 
     stored = client.get(f"/api/matches/{match_id}").get_json()
     assert stored["match"].get("firearm_id") == expected

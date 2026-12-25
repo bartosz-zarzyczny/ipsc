@@ -12,7 +12,7 @@ COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy application files
-COPY app.py database.py ranking.py winmss_results.py ./
+COPY app.py database.py match_import.py ranking.py winmss_results.py ./
 COPY templates/ ./templates/
 COPY static/ ./static/
 

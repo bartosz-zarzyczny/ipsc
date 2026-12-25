@@ -159,7 +159,7 @@ def _state():
 class TestFailuresAreNotReportedAsSuccess:
     def test_upload_to_missing_ranking_saves_nothing(self, admin_client, monkeypatch):
         import app as app_module
-        monkeypatch.setattr(app_module, "_prepare", lambda path: _sample_match())
+        monkeypatch.setattr(app_module, "prepare_match", lambda path: _sample_match())
 
         _upload(admin_client, b"MSCF", 999)
 
@@ -168,7 +168,7 @@ class TestFailuresAreNotReportedAsSuccess:
 
     def test_upload_with_failing_assignment_is_rolled_back(self, admin_client, monkeypatch):
         import app as app_module
-        monkeypatch.setattr(app_module, "_prepare", lambda path: _sample_match())
+        monkeypatch.setattr(app_module, "prepare_match", lambda path: _sample_match())
         ranking_id = db.add_ranking("Liga")
 
         def fail(*args):

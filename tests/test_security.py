@@ -239,7 +239,7 @@ def test_exception_text_is_not_shown(admin_client, monkeypatch):
     def boom(path):
         raise ValueError("/tajna/sciezka&success=ok")
 
-    monkeypatch.setattr(app_module, "_prepare", boom)
+    monkeypatch.setattr(app_module, "prepare_match", boom)
     r = admin_client.post("/admin/upload", data={
         "ranking_id": "1", "file": (io.BytesIO(b"x"), "a.cab"),
     })
