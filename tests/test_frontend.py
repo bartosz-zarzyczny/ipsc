@@ -56,7 +56,7 @@ def page(browser):
 def _open(page, url):
     page.goto(url, wait_until="load")
     # Strona logowania nie ma skryptów
-    if not page.evaluate("!document.querySelector('script[src]') || typeof bootstrap !== 'undefined'"):
+    if not page.evaluate("!document.querySelector('script[src]') || typeof bootstrap !== 'undefined' || typeof html2pdf !== 'undefined'"):
         if any("integrity" in error for error in page.errors):
             pytest.fail(f"zasób z CDN odrzucony przez SRI: {page.errors}")
         pytest.skip("brak dostępu do CDN")
@@ -95,7 +95,7 @@ def test_hostile_names_do_not_execute(server, page):
     ranking_id = db.add_ranking(XSS, [match_id])
 
     for query in (f"match={match_id}", f"ranking={ranking_id}"):
-        _open(page, f"{server}/?{query}")
+        _open(page, f"{server}/klasyczny?{query}")
         page.wait_for_selector("#overall-body tr")
         assert page.eval_on_selector_all(
             "#f-div-options input", "els => els.map(e => e.value).sort()"
@@ -149,6 +149,13 @@ def _download_csv(page):
         return list(csv.reader(f))
 
 
+def _download_csv_button(page, selector):
+    with page.expect_download() as info:
+        page.click(selector)
+    with open(info.value.path(), encoding="utf-8-sig", newline="") as f:
+        return list(csv.reader(f))
+
+
 def test_csv_export_neutralises_formulas(server, page):
     formulas = ["=HYPERLINK(\"http://example.com\")", "+1+1", "-2+3", "@SUM(A1)"]
     match_id = _save_match(
@@ -157,7 +164,7 @@ def test_csv_export_neutralises_formulas(server, page):
     ranking_id = db.add_ranking("Liga", [match_id])
 
     for query in (f"match={match_id}", f"ranking={ranking_id}"):
-        _open(page, f"{server}/?{query}")
+        _open(page, f"{server}/klasyczny?{query}")
         page.wait_for_selector("#overall-body tr")
         header, *rows = _download_csv(page)
         for column in ("Zawodnik", "Dywizja"):
@@ -174,7 +181,7 @@ def test_pages_work_under_csp(server, page):
     ranking_id = db.add_ranking("Liga", [match_id])
 
     for query in (f"match={match_id}", f"ranking={ranking_id}"):
-        _open(page, f"{server}/?{query}")
+        _open(page, f"{server}/klasyczny?{query}")
         page.wait_for_selector("#overall-body tr")
         page.evaluate("document.fonts.load('16px bootstrap-icons')")
         with page.expect_download() as download:
@@ -218,4 +225,67 @@ def test_admin_can_link_competitors_and_undo(server, page):
     page.wait_for_selector("#identityRows tr >> nth=1")
     assert db.get_ranking_identities(ranking_id) == {}
     assert page.evaluate("window.__xss") is None
+    assert page.errors == []
+
+
+# --- Nowa strona z wynikami -------------------------------------------------
+
+def test_new_page_escapes_hostile_names_and_neutralises_formulas(server, page):
+    formula = "=HYPERLINK(\"http://example.com\")"
+    match_id = _save_match(
+        [_competitor(1, XSS, XSS), _competitor(2, formula, formula)], name=XSS
+    )
+    ranking_id = db.add_ranking(XSS, [match_id])
+
+    for query in (f"match={match_id}&div=*", f"ranking={ranking_id}&div=*"):
+        _open(page, f"{server}/?{query}")
+        page.wait_for_selector("#table tbody tr")
+        page.locator("#table tbody tr.pick td.name").first.click()
+        page.wait_for_selector("#chart circle")
+        header, *rows = _download_csv_button(page, "#csv")
+        assert "'" + formula in [row[header.index("Zawodnik")] for row in rows]
+        assert page.evaluate("window.__xss") is None
+    page.click("#back")
+    page.wait_for_selector("#home-list button")
+    assert page.errors == []
+
+
+def test_new_ranking_marks_dropped_results_and_compares_three(server, page):
+    matches = []
+    for number, points in enumerate((50.0, 40.0, 30.0), start=1):
+        competitors = [_competitor(1, "Lider Jan", "Open")]
+        competitors += [
+            _competitor(i, f"Zawodnik {i}", "Open", total_points_in_division=points)
+            for i in (2, 3, 4)
+        ]
+        matches.append(_save_match(competitors, name=f"Mecz {number}"))
+    ranking_id = db.add_ranking("Liga", matches, top_matches_count=2)
+
+    _open(page, f"{server}/?ranking={ranking_id}")
+    page.wait_for_selector("#table tbody tr")
+    row = page.locator("#table tbody tr", has_text="Zawodnik 2")
+    assert row.locator("td.out").all_inner_texts() == ["60.0"]
+    assert row.locator("td.sum").inner_text() == "180.0"
+
+    for row_number in range(4):
+        page.locator("#table tbody tr td.name").nth(row_number).click()
+    assert page.locator("#legend button").count() == 3
+    page.locator("#legend button").first.click()
+    assert page.locator("#chart path").count() == 2
+    assert page.errors == []
+
+
+def test_new_match_view_shows_stages_and_exports_pdf(server, page):
+    match_id = _save_match([_competitor(1, "Kowalski Jan", "Open")])
+
+    _open(page, f"{server}/?match={match_id}")
+    page.click("[data-expand]")
+    page.wait_for_selector("tr.detail table")
+    page.click("[data-mode=stages]")
+    page.wait_for_selector("#stages button")
+    assert "view=stages" in page.url
+    with page.expect_download() as download:
+        page.click("#pdf")
+    with open(download.value.path(), "rb") as f:
+        assert f.read(5) == b"%PDF-"
     assert page.errors == []

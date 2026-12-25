@@ -24,6 +24,12 @@ bp = Blueprint("public", __name__)
 
 @bp.route("/")
 def index():
+    return render_template("wyniki.html")
+
+
+@bp.route("/klasyczny")
+def classic():
+    """Poprzedni wygląd strony z wynikami — na czas przejściowy."""
     return render_template("index.html")
 
 

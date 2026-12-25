@@ -97,12 +97,14 @@ Nastavte `TRUSTED_PROXY_COUNT=1` (nebo počet proxy) a proxy musí předávat hl
 
 ## Veřejné rozhraní (`/`)
 
-- Záložky **Žebříček** (výchozí) a **Závody**.
-- Zobrazení závodu: stupně vítězů, celkové pořadí (kliknutí na řádek zobrazí stanoviště), divize a střelecká stanoviště.
-- Filtry: jméno, jedna nebo více divizí, kategorie. Po výběru kategorie se procenta počítají vůči nejlepšímu v této kategorii.
-- Zobrazení žebříčku: procenta z každého závodu, součet a umístění.
-- **Kopírovat URL** — odkaz s parametry `match` nebo `ranking`, `div`, `cat`, `search`.
+- Záložky **Žebříček** (výchozí) a **Závody**. Světlý a tmavý motiv (výchozí podle nastavení zařízení).
+- Divize jako záložky (první je nejpočetnější) nebo „Všechny divize“; vyhledávání a filtr kategorie. Po výběru kategorie se procenta počítají vůči nejlepšímu v této kategorii.
+- Zobrazení žebříčku: tabulka s výsledkem z každého závodu a součtem; nezapočítané starty jsou přeškrtnuté.
+- Zobrazení závodu: tabulka výsledků (▸ ukáže stanoviště závodníka) a pohled po jednotlivých stanovištích.
+- Kliknutí na závodníka ho přidá do srovnávacího grafu (nejvýše 3).
+- **Kopírovat URL** — odkaz s parametry `match` nebo `ranking`, `div` (`*` = všechny), `cat`, `search`, `view`.
 - Export **CSV** (UTF-8 s BOM) a **PDF** (A4 na výšku, tabulky po divizích); obojí respektuje filtry.
+- Předchozí vzhled stránky zůstává po přechodnou dobu na `/klasyczny`.
 - Jazyky rozhraní: PL, EN, DE, CZ, FR — viz [MULTILINGUALITY_CZ.md](MULTILINGUALITY_CZ.md). Administrační panel a zprávy serveru jsou v polštině.
 
 ## Administrační panel (`/admin`)

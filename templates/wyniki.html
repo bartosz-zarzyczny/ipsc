@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wyniki IPSC</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/wyniki.css') }}">
+  <script src="{{ url_for('static', filename='js/wyniki.js') }}" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" integrity="sha384-Yv5O+t3uE3hunW8uyrbpPW3iw6/5/Y7HitWJBLgqfMoA36NogMmy+8wWZMpn3HWc" crossorigin="anonymous" defer></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/" id="brand">
+    <img src="{{ url_for('static', filename='logo-remove-backround.png') }}" alt="" width="32" height="32">
+    <span data-i18n="header.title">Wyniki IPSC</span>
+  </a>
+  <div class="top-actions">
+    <select id="lang" aria-label="Język">
+      <option value="pl">PL</option>
+      <option value="en">EN</option>
+      <option value="de">DE</option>
+      <option value="cz">CZ</option>
+      <option value="fr">FR</option>
+    </select>
+    <button type="button" id="theme" title="Jasny / ciemny" aria-label="Jasny / ciemny">◐</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <p id="error" class="error" role="alert" hidden></p>
+
+  <section id="home">
+    <nav class="tabs" id="home-tabs">
+      <button type="button" data-home="rankings" data-i18n="menu.ranking">Ranking</button>
+      <button type="button" data-home="matches" data-i18n="menu.matches">Zawody</button>
+    </nav>
+    <div id="home-list"></div>
+  </section>
+
+  <section id="view" hidden>
+    <button type="button" class="link" id="back">← <span data-i18n="buttons.back">Wróć</span></button>
+    <div class="head">
+      <div>
+        <h1 id="title"></h1>
+        <p class="muted" id="subtitle"></p>
+      </div>
+      <div class="actions">
+        <button type="button" class="link" id="share" data-i18n="buttons.copyUrl">Kopiuj URL</button>
+        <button type="button" class="link" id="pdf">PDF</button>
+        <button type="button" class="link" id="csv">CSV</button>
+      </div>
+    </div>
+
+    <div class="filters">
+      <input type="search" id="search" autocomplete="off">
+      <select id="category"></select>
+    </div>
+    <nav class="tabs" id="divisions"></nav>
+    <nav class="subtabs" id="modes" hidden></nav>
+    <nav class="subtabs" id="stages" hidden></nav>
+
+    <figure id="chart-panel" hidden>
+      <div id="legend"></div>
+      <svg id="chart" role="img"></svg>
+      <div id="tip" hidden></div>
+    </figure>
+    <p class="hint" id="hint"></p>
+
+    <div class="scroll"><table id="table"></table></div>
+    <ol class="columns" id="columns"></ol>
+  </section>
+</main>
+
+<footer>
+  <p><a href="/klasyczny" id="classic" data-i18n="app.classic">Poprzednia wersja strony</a> · <a href="/admin" data-i18n="menu.admin">Panel admina</a></p>
+  <p data-i18n="header.socialDesc"></p>
+  <p>
+    <a href="https://www.facebook.com/profile.php?id=61587533125970" target="_blank" rel="noopener noreferrer">Facebook</a>
+    <a href="https://www.instagram.com/mr_bartekz/" target="_blank" rel="noopener noreferrer">Instagram</a>
+    <a href="https://x.com/Mr_BartekZ" target="_blank" rel="noopener noreferrer">X</a>
+    <a href="https://www.youtube.com/@Mr_BartekZ" target="_blank" rel="noopener noreferrer">YouTube</a>
+    <a href="https://github.com/bartosz-zarzyczny/ipsc" target="_blank" rel="noopener noreferrer">GitHub</a>
+  </p>
+</footer>
+</body>
+</html>

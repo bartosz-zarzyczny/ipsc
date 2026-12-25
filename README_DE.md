@@ -97,12 +97,14 @@ Setzen Sie `TRUSTED_PROXY_COUNT=1` (bzw. die Anzahl der Proxys); der Proxy muss 
 
 ## Öffentliche Oberfläche (`/`)
 
-- Tabs **Ranking** (Standard) und **Wettkämpfe**.
-- Wettkampfansicht: Podium, Gesamtübersicht (Klick auf eine Zeile zeigt die Stationen), Abteilungen und Stationen.
-- Filter: Name, eine oder mehrere Divisionen, Kategorie. Bei gewählter Kategorie werden die Prozente bezogen auf den Besten dieser Kategorie berechnet.
-- Ranglistenansicht: Prozentwert je Wettkampf, Summe und Plätze.
-- **URL kopieren** — Link mit den Parametern `match` oder `ranking`, `div`, `cat`, `search`.
+- Tabs **Ranking** (Standard) und **Wettkämpfe**. Helles und dunkles Design (standardmäßig nach Geräteeinstellung).
+- Divisionen als Tabs (die größte zuerst) oder „Alle Divisionen“; Suche und Kategoriefilter. Bei gewählter Kategorie werden die Prozente bezogen auf den Besten dieser Kategorie berechnet.
+- Ranglistenansicht: Tabelle mit dem Ergebnis jedes Wettkampfs und der Summe; nicht gewertete Ergebnisse sind durchgestrichen.
+- Wettkampfansicht: Ergebnistabelle (▸ zeigt die Stages eines Teilnehmers) und eine Ansicht je Stage.
+- Ein Klick auf einen Teilnehmer fügt ihn dem Vergleichsdiagramm hinzu (höchstens 3).
+- **URL kopieren** — Link mit den Parametern `match` oder `ranking`, `div` (`*` = alle), `cat`, `search`, `view`.
 - **CSV**-Export (UTF-8 mit BOM) und **PDF**-Export (A4 Hochformat, eine Tabelle je Division); beide berücksichtigen die Filter.
+- Das bisherige Aussehen der Seite bleibt übergangsweise unter `/klasyczny`.
 - Sprachen der Oberfläche: PL, EN, DE, CZ, FR — siehe [MULTILINGUALITY_DE.md](MULTILINGUALITY_DE.md). Admin-Panel und Servermeldungen sind auf Polnisch.
 
 ## Admin-Panel (`/admin`)

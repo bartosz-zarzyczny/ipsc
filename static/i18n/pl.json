@@ -101,5 +101,18 @@
     "german": "Deutsch",
     "czech": "Čeština",
     "french": "Français"
+  },
+  "app": {
+    "classic": "Poprzednia wersja strony",
+    "counted": "liczą się najlepsze: {n}",
+    "allCounted": "liczą się wszystkie",
+    "hintRanking": "Kliknij zawodnika, aby dodać go do wykresu (najwyżej {n}). Przekreślenie lub pusty punkt = start nieliczony.",
+    "hintMatch": "Kliknij zawodnika, aby porównać go na wykresie (najwyżej {n}). ▸ pokazuje tory.",
+    "remove": "Usuń z wykresu",
+    "notCounted": "nie liczone",
+    "copied": "Skopiowano",
+    "results": "Wyniki",
+    "noRankings": "Brak rankingów.",
+    "noMatches": "Brak zawodów."
   }
 }

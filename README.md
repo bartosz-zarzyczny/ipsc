@@ -97,12 +97,14 @@ Ustaw `TRUSTED_PROXY_COUNT=1` (lub liczbę proxy), a proxy niech przekazuje nag�
 
 ## Interfejs publiczny (`/`)
 
-- Zakładki **Ranking** (domyślna) i **Zawody**.
-- Widok zawodów: podium, zestawienie ogólne (kliknięcie wiersza pokazuje tory), dywizje i tory.
-- Filtry: nazwisko, jedna lub wiele dywizji, kategoria. Po wyborze kategorii procenty liczone są względem najlepszego w tej kategorii.
-- Widok rankingu: procent z każdych zawodów, suma i miejsca.
-- **Kopiuj URL** — link z parametrami `match` lub `ranking`, `div`, `cat`, `search`.
+- Zakładki **Ranking** (domyślna) i **Zawody**. Jasny i ciemny motyw (domyślnie według ustawień urządzenia).
+- Dywizje jako zakładki (pierwsza to najliczniejsza) albo „Wszystkie dywizje”; wyszukiwarka i filtr kategorii. Po wyborze kategorii procenty liczone są względem najlepszego w tej kategorii.
+- Widok rankingu: tabela z wynikiem z każdych zawodów i sumą; starty nieliczone do sumy są przekreślone.
+- Widok zawodów: tabela wyników (▸ pokazuje tory zawodnika) oraz widok poszczególnych torów.
+- Kliknięcie zawodnika dodaje go do wykresu porównawczego (najwyżej 3).
+- **Kopiuj URL** — link z parametrami `match` lub `ranking`, `div` (`*` = wszystkie), `cat`, `search`, `view`.
 - Eksport **CSV** (UTF-8 z BOM) i **PDF** (A4 pionowo, tabele per dywizja); oba uwzględniają filtry.
+- Poprzedni wygląd strony jest przez czas przejściowy pod `/klasyczny`.
 - Języki interfejsu: PL, EN, DE, CZ, FR — patrz [MULTILINGUALITY.md](MULTILINGUALITY.md). Panel administracyjny i komunikaty serwera są po polsku.
 
 ## Panel administracyjny (`/admin`)

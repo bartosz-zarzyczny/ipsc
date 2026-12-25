@@ -97,12 +97,14 @@ Set `TRUSTED_PROXY_COUNT=1` (or the number of proxies) and make the proxy pass t
 
 ## Public interface (`/`)
 
-- **Ranking** (default) and **Matches** tabs.
-- Match view: podium, overall standings (click a row to see the stages), divisions and stages.
-- Filters: name, one or more divisions, category. With a category selected, percentages are calculated against the best in that category.
-- Ranking view: percentage from each match, total and places.
-- **Copy URL** — a link with the parameters `match` or `ranking`, `div`, `cat`, `search`.
+- **Ranking** (default) and **Matches** tabs. Light and dark theme (follows the device setting by default).
+- Divisions as tabs (the largest one first) or "All divisions"; search box and category filter. With a category selected, percentages are calculated against the best in that category.
+- Ranking view: a table with the result of each match and the total; results not counted in the total are struck through.
+- Match view: results table (▸ shows a competitor's stages) and a per-stage view.
+- Clicking a competitor adds them to the comparison chart (up to 3).
+- **Copy URL** — a link with the parameters `match` or `ranking`, `div` (`*` = all), `cat`, `search`, `view`.
 - **CSV** export (UTF-8 with BOM) and **PDF** export (A4 portrait, a table per division); both respect the filters.
+- The previous look of the page stays at `/klasyczny` for a transition period.
 - Interface languages: PL, EN, DE, CZ, FR — see [MULTILINGUALITY_ENG.md](MULTILINGUALITY_ENG.md). The admin panel and server messages are in Polish.
 
 ## Admin panel (`/admin`)

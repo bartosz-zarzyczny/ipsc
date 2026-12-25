@@ -101,5 +101,18 @@
     "german": "Deutsch",
     "czech": "Čeština",
     "french": "Français"
+  },
+  "app": {
+    "classic": "Previous version of the page",
+    "counted": "best {n} count",
+    "allCounted": "all results count",
+    "hintRanking": "Click a competitor to add them to the chart (up to {n}). Struck through or hollow point = result not counted.",
+    "hintMatch": "Click a competitor to compare on the chart (up to {n}). ▸ shows the stages.",
+    "remove": "Remove from chart",
+    "notCounted": "not counted",
+    "copied": "Copied",
+    "results": "Results",
+    "noRankings": "No rankings yet.",
+    "noMatches": "No matches yet."
   }
 }

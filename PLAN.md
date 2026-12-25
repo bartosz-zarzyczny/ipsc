@@ -268,6 +268,11 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
   - Szablony `DivId` → dywizja („Strzelba” domyślny, „Pistolet / PCC / Mini Rifle”) z edytorem w panelu.
   - Przypisanie z pełnych wyników wklejonych jako tekst, także dla zapisanych zawodów.
   - „PC Optic” = „PCC Optics”, nowa dywizja „PC Iron”. Decyzja: [ADR 005](spec/adr/005-import-templates.md).
+- [x] **P3.26 Nowy wygląd strony z wynikami** (nowa funkcja)
+  - Tabela z wynikami z zawodów, wykres porównujący do 3 zawodników, jasny i ciemny motyw, widok na telefon.
+  - Poprzednia strona zostaje pod `/klasyczny`; usunąć ją razem z `index.html` i `index.js`, gdy nie będzie potrzebna.
+  - Na nowej stronie wybiera się jedną dywizję albo wszystkie (kilka naraz tylko przez parametr `div` w linku).
+  - Bez zmian w bazie i API.
 
 ---
 
@@ -287,7 +292,7 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
 
 ## Podsumowanie: co się udało, a co nie
 
-Prace wykonane na gałęzi `fix/plan-poprawki` (bez pusha). Ostatni przebieg: **403 testy przechodzą** (Windows, Python 3.11, z testami w przeglądarce Edge).
+Prace wykonane na gałęzi `fix/plan-poprawki` (bez pusha). Ostatni przebieg: **409 testów przechodzi** (Windows, Python 3.11, z testami w przeglądarce Edge).
 
 ### Zrobione
 
@@ -297,6 +302,7 @@ Prace wykonane na gałęzi `fix/plan-poprawki` (bez pusha). Ostatni przebieg: **
 | Bezpieczeństwo | P1.1–P1.3, P1.5–P1.12 | XSS, sesje, nowe wersje zależności, CSP i SRI |
 | Niezawodność | P2.1–P2.12 | walidacja importu, transakcje i migracje, Docker z gunicornem, start na Windows |
 | Kod i testy | P3.1–P3.6, P3.8–P3.13 | podział na moduły i blueprinty, JS w `static/`, progi pokrycia |
+| Nowy wygląd | P3.26 | nowa strona z wynikami, poprzednia pod `/klasyczny` |
 | Dywizje i poziom | P0.7, P0.8, P3.25 | domyślnie L1, szablony importu, dywizje z wklejonych wyników |
 | Dokumentacja | P3.14–P3.22, P3.24 | README i MULTILINGUALITY w pięciu językach, `spec/`, SECURITY.md |
 

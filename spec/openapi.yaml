@@ -309,6 +309,20 @@ paths:
               schema:
                 type: string
 
+  /klasyczny:
+    get:
+      tags: [public]
+      operationId: classicPage
+      summary: Poprzedni wygląd strony z wynikami
+      description: Zostaje na czas przejściowy.
+      responses:
+        "200":
+          description: Strona HTML.
+          content:
+            text/html:
+              schema:
+                type: string
+
   /api/matches:
     get:
       tags: [public]

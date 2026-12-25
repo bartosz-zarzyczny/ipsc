@@ -101,5 +101,18 @@
     "german": "Deutsch",
     "czech": "Čeština",
     "french": "Français"
+  },
+  "app": {
+    "classic": "Vorherige Version der Seite",
+    "counted": "die besten {n} zählen",
+    "allCounted": "alle Ergebnisse zählen",
+    "hintRanking": "Teilnehmer anklicken, um ihn zum Diagramm hinzuzufügen (höchstens {n}). Durchgestrichen oder hohler Punkt = zählt nicht.",
+    "hintMatch": "Teilnehmer anklicken, um im Diagramm zu vergleichen (höchstens {n}). ▸ zeigt die Stages.",
+    "remove": "Aus Diagramm entfernen",
+    "notCounted": "zählt nicht",
+    "copied": "Kopiert",
+    "results": "Ergebnisse",
+    "noRankings": "Keine Ranglisten.",
+    "noMatches": "Keine Wettkämpfe."
   }
 }

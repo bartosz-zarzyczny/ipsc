@@ -97,12 +97,14 @@ Définissez `TRUSTED_PROXY_COUNT=1` (ou le nombre de proxys) ; le proxy doit tra
 
 ## Interface publique (`/`)
 
-- Onglets **Classement** (par défaut) et **Compétitions**.
-- Vue d'une compétition : podium, classement général (un clic sur une ligne affiche les épreuves), divisions et épreuves.
-- Filtres : nom, une ou plusieurs divisions, catégorie. Quand une catégorie est choisie, les pourcentages sont calculés par rapport au meilleur de cette catégorie.
-- Vue d'un classement : pourcentage de chaque compétition, total et places.
-- **Copier l'URL** — lien avec les paramètres `match` ou `ranking`, `div`, `cat`, `search`.
+- Onglets **Classement** (par défaut) et **Compétitions**. Thème clair ou sombre (par défaut selon l'appareil).
+- Divisions en onglets (la plus nombreuse en premier) ou « Toutes les divisions » ; recherche et filtre de catégorie. Quand une catégorie est choisie, les pourcentages sont calculés par rapport au meilleur de cette catégorie.
+- Vue d'un classement : tableau avec le résultat de chaque compétition et le total ; les résultats non comptés sont barrés.
+- Vue d'une compétition : tableau des résultats (▸ affiche les parcours d'un compétiteur) et vue par parcours.
+- Un clic sur un compétiteur l'ajoute au graphique de comparaison (3 au plus).
+- **Copier l'URL** — lien avec les paramètres `match` ou `ranking`, `div` (`*` = toutes), `cat`, `search`, `view`.
 - Export **CSV** (UTF-8 avec BOM) et **PDF** (A4 portrait, un tableau par division) ; les deux respectent les filtres.
+- L'ancienne apparence de la page reste disponible sous `/klasyczny` pendant une période de transition.
 - Langues de l'interface : PL, EN, DE, CZ, FR — voir [MULTILINGUALITY_FR.md](MULTILINGUALITY_FR.md). Le panneau d'administration et les messages du serveur sont en polonais.
 
 ## Panneau d'administration (`/admin`)

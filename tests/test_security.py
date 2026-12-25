@@ -278,7 +278,7 @@ def test_names_are_not_placed_inside_scripts(admin_client):
     assert not re.search(r"\son[a-z]+\s*=", page)
 
 
-@pytest.mark.parametrize("template", ["index.html", "admin.html", "admin_login.html"])
+@pytest.mark.parametrize("template", ["wyniki.html", "index.html", "admin.html", "admin_login.html"])
 def test_templates_have_no_inline_scripts(template):
     """CSP bez 'unsafe-inline' zablokowałaby je w przeglądarce (PLAN.md P3.6)."""
     html = (TEMPLATES / template).read_text(encoding="utf-8")
@@ -302,7 +302,7 @@ def test_csp_blocks_inline_scripts(client):
 
 # --- P1.12 ------------------------------------------------------------------
 
-@pytest.mark.parametrize("template", ["index.html", "admin.html", "admin_login.html"])
+@pytest.mark.parametrize("template", ["wyniki.html", "index.html", "admin.html", "admin_login.html"])
 def test_every_external_resource_has_integrity(template):
     html = (TEMPLATES / template).read_text(encoding="utf-8")
     tags = re.findall(r'<(?:script\s[^>]*src|link\s[^>]*href)="https?://[^>]*>', html)
@@ -313,7 +313,7 @@ def test_every_external_resource_has_integrity(template):
         assert 'crossorigin="anonymous"' in tag, tag
 
 
-@pytest.mark.parametrize("path", ["/", "/admin/login", "/api/matches"])
+@pytest.mark.parametrize("path", ["/", "/klasyczny", "/admin/login", "/api/matches"])
 def test_security_headers(client, path):
     headers = client.get(path).headers
 
