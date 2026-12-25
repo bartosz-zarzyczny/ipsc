@@ -58,6 +58,7 @@ from database import (
     delete_standard_division,
     init_standard_divisions_from_json,
     apply_division_mappings,
+    is_valid_color,
 )
 
 app = Flask(__name__)
@@ -805,6 +806,8 @@ def admin_api_set_divisions_mapping():
     # Normalize color (puste => None)
     if isinstance(mapped_division_color, str):
         mapped_division_color = mapped_division_color.strip() or None
+    if mapped_division_color is not None and not is_valid_color(mapped_division_color):
+        return _error_response("Kolor musi mieć format #RRGGBB", "invalid_color", 400)
 
     if set_division_mapping(match_id, source_division, mapped_division_id, mapped_division_color):
         return jsonify({

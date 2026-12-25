@@ -62,6 +62,7 @@ CATEGORY_NAMES = {
 # Wartość atrybutu może zawierać ">" i "/", dlatego wiersz dopasowujemy
 # atrybut po atrybucie, a nie "do pierwszego >".
 _ROW_RE = re.compile(r"""<z:row((?:\s+[\w:]+\s*=\s*(?:'[^']*'|"[^"]*"))+)\s*/>""")
+_NUMERIC_ID_RE = re.compile(r"[0-9]+")
 _ATTR_RE = re.compile(r"""([\w:]+)\s*=\s*(?:'([^']*)'|"([^"]*)")""")
 
 
@@ -174,8 +175,14 @@ def build_results(data: dict) -> tuple[dict, list, list]:
     for enr in data["enrolled"]:
         member_id = enr.get("MemberId", "")
         member    = members.get(member_id, {})
+        # Identyfikatory słownikowe to liczby — inna treść z pliku nie może
+        # trafić do nazwy dywizji ani kategorii.
         div_id    = enr.get("DivId", "?")
         cat_id    = enr.get("CatId", "0")
+        if not _NUMERIC_ID_RE.fullmatch(div_id):
+            div_id = "?"
+        if not _NUMERIC_ID_RE.fullmatch(cat_id):
+            cat_id = "?"
         is_disq   = enr.get("IsDisq", "False").lower() == "true"
 
         division = DIVISION_NAMES.get(div_id, f"Div{div_id}")

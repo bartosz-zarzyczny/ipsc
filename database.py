@@ -6,6 +6,7 @@ SQLite database for persisting match results.
 from __future__ import annotations
 import json
 import os
+import re
 import secrets
 import sqlite3
 import uuid
@@ -13,6 +14,14 @@ from datetime import datetime
 from werkzeug.security import generate_password_hash, check_password_hash
 
 from ranking import recompute_division_points
+
+_COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
+
+
+def is_valid_color(color) -> bool:
+    """Kolor etykiety dywizji: wyłącznie #RRGGBB (trafia do atrybutu style)."""
+    return isinstance(color, str) and _COLOR_RE.fullmatch(color) is not None
+
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 os.makedirs(DATA_DIR, exist_ok=True)
@@ -724,12 +733,16 @@ def get_division_mapping(match_id: int, source_division: str) -> dict | None:
     mapped_id = int(row["mapped_division_id"]) if row["mapped_division_id"] is not None else None
     return {
         "mapped_division_id": mapped_id if mapped_id and mapped_id > 0 else None,
-        "color": row["color"] or None,
+        "color": row["color"] if is_valid_color(row["color"]) else None,
     }
 
 
 def set_division_mapping(match_id: int, source_division: str, mapped_division_id: int | None, color: str | None = None) -> bool:
     """Set or update a division mapping for a specific match."""
+    if isinstance(color, str):
+        color = color.strip() or None
+    if color is not None and not is_valid_color(color):
+        return False
     conn = get_db()
     try:
         # Usuń mapowanie, jeśli nie ma nic do zapisania
@@ -775,7 +788,8 @@ def get_all_division_mappings(match_id: int) -> dict[str, dict]:
     return {
         row["source_division"]: {
             "mapped_division_id": (int(row["mapped_division_id"]) if row["mapped_division_id"] is not None and int(row["mapped_division_id"]) > 0 else None),
-            "color": row["color"] or None,
+            # Starsze wpisy mogły zawierać dowolny tekst
+            "color": row["color"] if is_valid_color(row["color"]) else None,
         }
         for row in rows
     }

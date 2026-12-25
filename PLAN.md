@@ -68,11 +68,13 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
 
 ## P1 — Bezpieczeństwo
 
-- [ ] **P1.1 Stored XSS z nazwy dywizji** ✅ (serwer przepuszcza ładunek; w przeglądarce nieuruchamiane)
+- [x] **P1.1 Stored XSS z nazwy dywizji** ✅ (serwer przepuszcza ładunek; w przeglądarce nieuruchamiane)
+  - **Zrobione:** wartości z pliku są escapowane (także `'`), kolory w `style` przechodzą przez `safeColor()`, nienumeryczne `DivId`/`CatId` dają `Div?`/`Cat?`. Test w przeglądarce: `tests/test_frontend.py`.
   - Gdzie: [templates/index.html](templates/index.html#L914) i linia 1110 — `value="${div}"`
   - Poprawka: `esc(div)` (dodać też escapowanie `'`), walidować `DivId` jako liczbę.
 
-- [ ] **P1.2 Kolor dywizji bez walidacji trafia do `style`** ✅ (API przyjmuje ładunek)
+- [x] **P1.2 Kolor dywizji bez walidacji trafia do `style`** ✅ (API przyjmuje ładunek)
+  - **Zrobione:** API przyjmuje tylko `#RRGGBB` (400 `invalid_color`); błędne kolory zapisane wcześniej są ignorowane przy odczycie.
   - Gdzie: [app.py](app.py#L788), `divBadge()` w [templates/index.html](templates/index.html#L2290)
   - Poprawka: przyjmować tylko `#RRGGBB`.
 

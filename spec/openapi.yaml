@@ -176,8 +176,9 @@ components:
             properties:
               mapped_division_id:
                 type: [integer, "null"]
-              mapped_division_color:
+              color:
                 type: [string, "null"]
+                pattern: "^#[0-9a-fA-F]{6}$"
         imported_divisions:
           type: array
           description: Distinct division names imported from WinMSS files.
@@ -721,7 +722,10 @@ paths:
                   description: ID standardowej dywizji. null lub brak = usuń mapowanie ID.
                 mapped_division_color:
                   type: [string, "null"]
-                  description: Opcjonalny kolor CSS dla UI (np. '#ff0000'). null = usuń kolor.
+                  pattern: "^#[0-9a-fA-F]{6}$"
+                  description: >
+                    Opcjonalny kolor etykiety w formacie #RRGGBB (np. '#ff0000').
+                    null lub pusty napis = usuń kolor. Inna wartość: 400 (`invalid_color`).
       responses:
         "200":
           description: Mapowanie zapisane.

@@ -65,6 +65,9 @@ Pipeline per zawodnik:
 3. Jeśli mapowanie zawiera `color`:
    - Dodaj `competitor.division_color` (CSS string).
    - Akumuluj w `data.division_colors` (mapa `division_name → color`).
+   - Kolor ma format `#RRGGBB` (trafia do atrybutu `style`). API odrzuca inne
+     wartości (400), a wpisy zapisane wcześniej w bazie są przy odczycie
+     traktowane jak brak koloru.
 4. Jeśli brak mapowania dla danej dywizji — zawodnik pozostaje bez zmian.
 
 Po przejściu wszystkich zawodników:

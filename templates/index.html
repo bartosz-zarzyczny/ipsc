@@ -907,12 +907,12 @@ function initResults(data) {
   allCheckbox.checked = true;
 
   [...new Set(data.competitors.map(c => c.division))].sort().forEach(div => {
-    const divId = `f-div-${div.replace(/\s+/g, '-')}`;
+    const divId = `f-div-${String(div).replace(/\s+/g, '-')}`;
     const item = document.createElement('div');
     item.className = 'form-check';
     item.innerHTML = `
-      <input class="form-check-input" type="checkbox" id="${divId}" value="${div}" checked>
-      <label class="form-check-label" for="${divId}">${esc(div)}</label>
+      <input class="form-check-input" type="checkbox" id="${esc(divId)}" value="${esc(div)}" checked>
+      <label class="form-check-label" for="${esc(divId)}">${esc(div)}</label>
     `;
     fdivOptions.appendChild(item);
   });
@@ -1041,12 +1041,12 @@ async function initRankingResults(rankingData) {
   allCheckbox.checked = true;
 
   [...new Set(merged.map(c => c.division))].sort().forEach(div => {
-    const divId = `f-div-${div.replace(/\s+/g, '-')}`;
+    const divId = `f-div-${String(div).replace(/\s+/g, '-')}`;
     const item = document.createElement('div');
     item.className = 'form-check';
     item.innerHTML = `
-      <input class="form-check-input" type="checkbox" id="${divId}" value="${div}" checked>
-      <label class="form-check-label" for="${divId}">${esc(div)}</label>
+      <input class="form-check-input" type="checkbox" id="${esc(divId)}" value="${esc(div)}" checked>
+      <label class="form-check-label" for="${esc(divId)}">${esc(div)}</label>
     `;
     fdivOptions.appendChild(item);
   });
@@ -1515,9 +1515,9 @@ function renderOverall(list) {
     const hf  = c.is_disq ? '-' : `<span class="hf">${c.overall_hf.toFixed(4)}</span>`;
     const fem = c.female   ? ' <i class="bi bi-gender-female text-danger" title="Kobieta"></i>' : '';
 
-    return `<tr class="${rc} expandable" data-uid="${c.comp_id}" onclick="toggleDetail(this,${c.comp_id})">
+    return `<tr class="${rc} expandable" data-uid="${esc(c.comp_id)}" onclick="toggleDetail(this,${Number(c.comp_id)})">
       <td>${rnk}</td>
-      <td class="text-muted">${c.comp_id}</td>
+      <td class="text-muted">${esc(c.comp_id)}</td>
       <td>${esc(c.name)}${fem}</td>
       <td>${divBadge(c.division)}</td>
       <td>${catBadge(c.category)}</td>
@@ -1872,7 +1872,7 @@ function generateRankingPDFContent() {
     <div style="font-family: Arial, sans-serif; padding: 12px; color: #333;">
       <h1 style="text-align: center; margin: 0 0 6px 0; color: #1a5276; font-size: 20px;">${esc(G.rankingInfo.name)}</h1>
       <p style="text-align: center; color: #666; margin: 0 0 16px 0; font-size: 12px;">
-        ${getTrans('meta.date')}: ${G.rankingInfo.date} | ${getTrans('meta.matches')}: ${G.rankingInfo.matchCount}
+        ${getTrans('meta.date')}: ${esc(G.rankingInfo.date)} | ${getTrans('meta.matches')}: ${G.rankingInfo.matchCount}
       </p>
   `;
 
@@ -1971,7 +1971,7 @@ function generateMatchPDFContent() {
     <div style="font-family: Arial, sans-serif; padding: 12px; color: #333;">
       <h1 style="text-align: center; margin: 0 0 6px 0; color: #1a5276; font-size: 20px;">${esc(match.name)}</h1>
       <p style="text-align: center; color: #666; margin: 0 0 16px 0; font-size: 12px;">
-        ${getTrans('meta.date')}: ${match.date} | ${getTrans('meta.level')}: L${match.level} | ${getTrans('meta.stages')}: ${stages.length} | ${getTrans('meta.competitors')}: ${filteredAll.length}
+        ${getTrans('meta.date')}: ${esc(match.date)} | ${getTrans('meta.level')}: L${esc(match.level)} | ${getTrans('meta.stages')}: ${stages.length} | ${getTrans('meta.competitors')}: ${filteredAll.length}
       </p>
   `;
 
@@ -2066,10 +2066,10 @@ function generateMatchPDFContent() {
 
 function getDivisionColor(div) {
   if (G.division_colors && G.division_colors[div]) {
-    return G.division_colors[div];
+    return safeColor(G.division_colors[div], '#888');
   }
   if (G.data && G.data.division_colors && G.data.division_colors[div]) {
-    return G.data.division_colors[div];
+    return safeColor(G.data.division_colors[div], '#888');
   }
 
   const colors = {
@@ -2078,17 +2078,17 @@ function getDivisionColor(div) {
     'Standard Manual': '#6c3483',
     'Modified':        '#1e8449',
   };
-  return colors[div] || '#888';
+  return safeColor(colors[div], '#888');
 }
 
 function getCustomDivisionColor(div) {
   if (G.division_colors && G.division_colors[div]) {
-    return G.division_colors[div];
+    return safeColor(G.division_colors[div], '#555');
   }
   if (G.data && G.data.division_colors && G.data.division_colors[div]) {
-    return G.data.division_colors[div];
+    return safeColor(G.data.division_colors[div], '#555');
   }
-  return DIV_BG[div] || '#555';
+  return safeColor(DIV_BG[div], '#555');
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -2101,7 +2101,12 @@ function getStageMaxHF(stageIdx, division) {
 
 function esc(s) {
   return String(s ?? '')
-    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+
+// Kolor trafia do atrybutu style — przyjmujemy wyłącznie #RRGGBB
+function safeColor(color, fallback) {
+  return typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color) ? color : fallback;
 }
 
 const DIV_BG = {
