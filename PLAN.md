@@ -89,8 +89,9 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
   - Poprawka: przy każdym żądaniu sprawdzać użytkownika w bazie. Zmiana hasła powinna unieważniać pozostałe sesje.
 
 - [ ] **P1.4 Stare dane logowania w dokumentacji** 🔍
-  - Gdzie: [README.md](README.md#L489) i wersje CZ, DE, ENG, FR (`bartek` / `IP$c2023`)
+  - Gdzie: README.md i wersje CZ, DE, ENG, FR (stałe konto domyślne z hasłem)
   - Poprawka: usunąć; na działających instancjach sprawdzić, czy to hasło nadal działa, i je zmienić. Hasło zostaje w historii gita, więc traktować je jako ujawnione.
+  - **Częściowo:** dane logowania usunięte ze wszystkich pięciu README i z tego planu; README i [SECURITY.md](SECURITY.md) każą zmienić hasło na starych instancjach. Sprawdzenie działających instancji należy do właściciela — z repozytorium nie da się tego zrobić. Hasło zostaje w historii gita.
 
 - [x] **P1.5 Podatne zależności** ✅ (`pip-audit`)
   - Gdzie: [requirements.txt](requirements.txt) — Flask 2.3.3 i Werkzeug 2.3.7 mają zgłoszone podatności
@@ -229,14 +230,22 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
 
 ### Dokumentacja
 
-- [ ] **P3.14** [README.md](README.md) i wersje językowe: usunąć sklejone duplikaty sekcji; jedna aktualna treść we wszystkich językach. 🔍
-- [ ] **P3.15** Poprawić w README: port domyślny (compose: 3000, README.md: 3001), trasę `/api/match/<id>` → `/api/matches/<id>`, nazwę bazy (`ipsc.db` → `{instance_id}.db`), opis hashowania (PBKDF2), schemat `division_mappings`, tabelę `DivId`, domyślny `SECRET_KEY` w wersji DE, wymaganie `SECRET_KEY` i instalację z `requirements.txt`. 🔍
-- [ ] **P3.16** [MULTILINGUALITY.md](MULTILINGUALITY.md) i wersje językowe: usunąć opis Flask-Babel i i18next, których aplikacja nie używa; sprawdzić `babel.cfg`. 🔍
-- [ ] **P3.17** [spec/flows/division-mapping.md](spec/flows/division-mapping.md): schemat tabeli niezgodny z kodem (klucz złożony, bez kolumny `id`). 🔍
-- [ ] **P3.18** [spec/flows/cab-parsing.md](spec/flows/cab-parsing.md): zaktualizować po P0.4 i P2.2. 🔍
-- [ ] **P3.19** [spec/openapi.yaml](spec/openapi.yaml): brakuje tras `/` i `/admin`; po zmianach kodów błędów zaktualizować. 🔍
-- [ ] **P3.20** [SECURITY.md](SECURITY.md): wypełnić szablon (wersje, sposób zgłaszania). 🔍
-- [ ] **P3.21** [README_SSD.md](README_SSD.md): oznaczyć wykonane fazy i rozstrzygnąć otwarte pytania. 🔍
+- [x] **P3.14** [README.md](README.md) i wersje językowe: usunąć sklejone duplikaty sekcji; jedna aktualna treść we wszystkich językach. 🔍
+  - **Zrobione:** pięć README napisanych od nowa na podstawie kodu, o tym samym układzie i treści, bez sklejonych wersji.
+- [x] **P3.15** Poprawić w README: port domyślny (compose: 3000, README.md: 3001), trasę `/api/match/<id>` → `/api/matches/<id>`, nazwę bazy (`ipsc.db` → `{instance_id}.db`), opis hashowania (PBKDF2), schemat `division_mappings`, tabelę `DivId`, domyślny `SECRET_KEY` w wersji DE, wymaganie `SECRET_KEY` i instalację z `requirements.txt`. 🔍
+  - **Zrobione:** port 3000 (lokalnie 5000), `/api/matches/{id}`, `{instance_id}.db`, PBKDF2, schemat `division_mappings`, tabela `DivId` z parsera, `SECRET_KEY`, `requirements.txt`, Python 3.10+ (wymaga go `gunicorn`).
+- [x] **P3.16** [MULTILINGUALITY.md](MULTILINGUALITY.md) i wersje językowe: usunąć opis Flask-Babel i i18next, których aplikacja nie używa; sprawdzić `babel.cfg`. 🔍
+  - **Zrobione:** pięć plików MULTILINGUALITY opisuje `static/i18n/*.json` i `data-i18n`; `babel.cfg` usunięty (nic z niego nie korzystało).
+- [x] **P3.17** [spec/flows/division-mapping.md](spec/flows/division-mapping.md): schemat tabeli niezgodny z kodem (klucz złożony, bez kolumny `id`). 🔍
+  - **Zrobione:** schemat z kodu (klucz złożony, bez `id`), poprawione też zapytanie o dywizje, semantyka kopiowania i przykład.
+- [x] **P3.18** [spec/flows/cab-parsing.md](spec/flows/cab-parsing.md): zaktualizować po P0.4 i P2.2. 🔍
+  - **Zrobione:** limity, błędy, usunięte `/api/analyze*`, `FirearmId`, testy na syntetycznych archiwach i `prepare_match()`; zaktualizowane także ADR 001–004 i `ranking-calculation.md`.
+- [x] **P3.19** [spec/openapi.yaml](spec/openapi.yaml): brakuje tras `/` i `/admin`; po zmianach kodów błędów zaktualizować. 🔍
+  - **Zrobione:** dodane `/` i `/admin`; lista tras i metod w specyfikacji zgadza się z kodem.
+- [x] **P3.20** [SECURITY.md](SECURITY.md): wypełnić szablon (wersje, sposób zgłaszania). 🔍
+  - **Zrobione:** wspierana tylko bieżąca gałąź `main`, zgłoszenia przez prywatne raporty GitHub. Właściciel musi włączyć „Private vulnerability reporting” w ustawieniach repozytorium i potwierdzić tę politykę.
+- [x] **P3.21** [README_SSD.md](README_SSD.md): oznaczyć wykonane fazy i rozstrzygnąć otwarte pytania. 🔍
+  - **Zrobione:** tabela stanu faz (faza 4 prawie cała: brak `sample_ranking.json` i testu przywracania `?div=`), otwarte pytania rozstrzygnięte zgodnie z tym, co jest w repozytorium.
 
 ---
 
