@@ -71,8 +71,8 @@ add_percent_of_best()
     ▼
 _prepare() — finalna serializacja
     │
-    ├─ Oblicz max_hf_by_div per tor per dywizja
-    │    stage_div_max_hf[i][division] = max HF (spośród non-disq)
+    ├─ Oblicz max_hf_by_div per tor per dywizja (ranking.max_hf_by_division)
+    │    stage_div_max_hf[i][division] = max HF (bez DSQ na torze i DSQ zawodnika)
     │    Służy do wyświetlania % per tor w zakładce dywizji
     │
     ├─ Wyłuś level z nazwy (kaskadowe regex):
@@ -80,10 +80,31 @@ _prepare() — finalna serializacja
     │    2. "LEVEL III" (rzymski → roman_to_int)
     │    3. "L2" (litera + cyfra, bez kolizji z "LEVEL")
     │    4. "L II"
-    │    5. Fallback: MatchLevel z danych XML
+    │    5. Fallback: MatchLevel z danych XML + 1 (WinMSS liczy od zera)
     │
     └─ Zwróć { match, stages[], competitors[] }
 ```
+
+---
+
+## Ranking z wielu zawodów (`ranking.build_standings()`)
+
+Endpoint: `GET /api/rankings/{id}/standings?div=…&category=…`. Frontend niczego nie liczy —
+pokazuje i eksportuje to, co zwróci serwer.
+
+1. **Łączenie zawodników:** klucz to nazwisko (bez różnic w wielkości liter i odstępach)
+   oraz dywizja po mapowaniu. Imiennicy w jednych zawodach to osobne pozycje; między
+   zawodami są parowani po kategorii, płci i numerze — to przybliżenie, bo WinMSS
+   nie daje stałego identyfikatora.
+2. **Procent w zawodach:** `total_points_in_division / najlepszy w dywizji × 100`,
+   następnie × mnożnik zawodów (0 jest poprawną wartością).
+3. **Suma:** N najlepszych wyników (`top_matches_count`, 0 = wszystkie).
+4. **DSQ:** dotyczy tylko zawodów, w których wystąpiło. Zawodnik wypada z klasyfikacji
+   dopiero, gdy nie ma ani jednego ważnego wyniku.
+5. **Filtr kategorii:** liczą się tylko starty w tej kategorii, a 100% to najlepszy z niej
+   (w obrębie wybranych dywizji; bez filtra dywizji — ze wszystkich).
+6. **Miejsca:** remis daje to samo miejsce (1, 1, 3); `rank` dotyczy zwróconej listy,
+   `division_rank` — dywizji.
 
 ---
 

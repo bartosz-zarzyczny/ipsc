@@ -70,7 +70,10 @@ apply_division_mappings(match_data, match_id)
     │
     ├─[5] Jeśli division_colors niepuste → data["division_colors"] = {div: color}
     │
-    └─[6] Zwróć zmodyfikowaną kopię danych
+    ├─[6] Połączone dywizje: przelicz punkty w dywizji i liderów torów;
+    │      zmienione nazwy: przemianuj klucze max_hf_by_div
+    │
+    └─[7] Zwróć zmodyfikowaną kopię danych
 ```
 
 ---

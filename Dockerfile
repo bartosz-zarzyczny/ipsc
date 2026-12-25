@@ -13,7 +13,7 @@ COPY requirements.txt* ./
 RUN if [ -f requirements.txt ]; then pip install --no-cache-dir -r requirements.txt; else pip install --no-cache-dir flask; fi
 
 # Copy application files
-COPY app.py database.py winmss_results.py ./
+COPY app.py database.py ranking.py winmss_results.py ./
 COPY templates/ ./templates/
 COPY static/ ./static/
 

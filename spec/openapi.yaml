@@ -366,6 +366,44 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /api/rankings/{rankingId}/standings:
+    get:
+      tags: [public]
+      operationId: getRankingStandings
+      summary: Klasyfikacja rankingu
+      description: >
+        Klasyfikacja policzona po stronie serwera (ranking.py), opcjonalnie
+        zawężona do dywizji i kategorii.
+      parameters:
+        - name: rankingId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: div
+          in: query
+          description: Dywizja (po mapowaniu); parametr można powtórzyć.
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: true
+        - name: category
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Zawodnicy w kolejności miejsc.
+          content:
+            application/json:
+              schema:
+                $ref: "./schemas/standings.json"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /api/translations:
     get:
       tags: [public]

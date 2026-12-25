@@ -12,6 +12,7 @@ Użycie:
 """
 
 from __future__ import annotations
+import html
 import re
 import sys
 import os
@@ -58,6 +59,12 @@ CATEGORY_NAMES = {
 # Pomocnicze funkcje parsowania
 # ---------------------------------------------------------------------------
 
+# Wartość atrybutu może zawierać ">" i "/", dlatego wiersz dopasowujemy
+# atrybut po atrybucie, a nie "do pierwszego >".
+_ROW_RE = re.compile(r"""<z:row((?:\s+[\w:]+\s*=\s*(?:'[^']*'|"[^"]*"))+)\s*/>""")
+_ATTR_RE = re.compile(r"""([\w:]+)\s*=\s*(?:'([^']*)'|"([^"]*)")""")
+
+
 def parse_winmss_xml(path: str) -> list[dict]:
     """
     Parsuje plik XML w formacie rowset (ADO/WinMSS) i zwraca listę słowników.
@@ -66,10 +73,11 @@ def parse_winmss_xml(path: str) -> list[dict]:
     with open(path, "r", encoding="utf-8", errors="replace") as f:
         content = f.read()
     rows = []
-    for m in re.finditer(r"<z:row\s+([^>]+)/>", content, re.DOTALL):
-        attr_str = m.group(1)
-        attrs = dict(re.findall(r"(\w+)='([^']*)'", attr_str))
-        rows.append(attrs)
+    for m in _ROW_RE.finditer(content):
+        rows.append({
+            name: html.unescape(single or double)
+            for name, single, double in _ATTR_RE.findall(m.group(1))
+        })
     return rows
 
 

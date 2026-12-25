@@ -22,6 +22,7 @@ from flask_limiter.util import get_remote_address
 from winmss_results import (
     load_data, build_results, rank_competitors, add_percent_of_best
 )
+from ranking import build_standings, max_hf_by_division
 from database import (
     init_db,
     save_match,
@@ -144,18 +145,7 @@ def _prepare(cab_path: str) -> dict:
     ranked = add_percent_of_best(ranked)
 
     # Max HF per stage per division (potrzebne do % w torze w ramach dywizji)
-    # stage_div_max_hf[stage_idx][division] = max HF
-    stage_div_max_hf: list[dict[str, float]] = []
-    for i, stg in enumerate(stages):
-        div_hfs: dict[str, list[float]] = {}
-        for c in ranked:
-            if i < len(c["stage_scores"]) and c["stage_scores"][i] is not None:
-                sc = c["stage_scores"][i]
-                if not sc["disq"] and sc["hf"] > 0:
-                    div_hfs.setdefault(c["division"], []).append(sc["hf"])
-        stage_div_max_hf.append(
-            {div: round(max(hfs), 4) for div, hfs in div_hfs.items()}
-        )
+    stage_div_max_hf = [max_hf_by_division(ranked, i) for i in range(len(stages))]
 
     # Wyodrębnij level z nazwy (szukaj różnych formatów)
     match_name = match_info.get("MatchName", "")
@@ -208,7 +198,8 @@ def _prepare(cab_path: str) -> dict:
     
     # 5. Jeśli nie znalazł w nazwie, użyj wartości z danych
     if not level:
-        level = int(match_info.get("MatchLevel", 1))
+        # MatchLevel w WinMSS liczony jest od zera (0 = L1)
+        level = int(match_info.get("MatchLevel", 0)) + 1
     
     return {
         "match": {
@@ -387,6 +378,32 @@ def api_list_rankings():
     return jsonify(list_rankings())
 
 
+def _load_ranking_matches(ranking: dict) -> list[dict]:
+    """Zawody rankingu z mnożnikami i zaaplikowanymi mapowaniami dywizji."""
+    matches_data = []
+    for match_id in ranking.get("match_ids", []):
+        match_result = get_match_with_multiplier(match_id)
+        if match_result:
+            match_result["match"]["id"] = match_id
+            matches_data.append(apply_division_mappings(match_result, match_id))
+    return matches_data
+
+
+@app.route("/api/rankings/<int:ranking_id>/standings")
+def api_get_ranking_standings(ranking_id):
+    """Klasyfikacja rankingu, opcjonalnie dla dywizji (?div=) i kategorii (?category=)."""
+    ranking = get_ranking(ranking_id)
+    if ranking is None:
+        return _error_response("Nie znaleziono rankingu", "not_found", 404)
+    standings = build_standings(
+        _load_ranking_matches(ranking),
+        top_matches_count=ranking.get("top_matches_count") or 0,
+        divisions=request.args.getlist("div"),
+        category=request.args.get("category", ""),
+    )
+    return jsonify({"standings": standings})
+
+
 @app.route("/api/rankings/<int:ranking_id>")
 def api_get_ranking(ranking_id):
     """Zwraca dane zapisanego rankingu wraz z zawodami (z mnożnikami)."""
@@ -394,16 +411,7 @@ def api_get_ranking(ranking_id):
     if result is None:
         return jsonify({"error": "Nie znaleziono rankingu"}), 404
     
-    # Pobierz dane dla wszystkich zawodów w rankingu (z multiplier)
-    matches_data = []
-    for match_id in result.get("match_ids", []):
-        match_result = get_match_with_multiplier(match_id)
-        if match_result:
-            match_result["match"]["id"] = match_id
-            match_result = apply_division_mappings(match_result, match_id)
-            matches_data.append(match_result)
-    
-    result["matches"] = matches_data
+    result["matches"] = _load_ranking_matches(result)
     return jsonify(result)
 
 
@@ -488,7 +496,7 @@ def admin_update_match():
     match_id = request.form.get("match_id", type=int)
     level = request.form.get("level", type=int) or 1
     ranking_ids = request.form.getlist("ranking_ids")
-    multiplier = request.form.get("multiplier", type=float) or 1.0
+    multiplier = request.form.get("multiplier", default=1.0, type=float)
     
     if not match_id:
         return redirect(url_for("admin_panel") + "?error=Brak+ID+zawodów")
@@ -513,7 +521,7 @@ def admin_assign_rankings():
     """Update ranking assignments and multiplier for a match."""
     match_id = request.form.get("match_id", type=int)
     ranking_ids = request.form.getlist("ranking_ids")
-    multiplier = request.form.get("multiplier", type=float) or 1.0
+    multiplier = request.form.get("multiplier", default=1.0, type=float)
     
     if not match_id:
         return redirect(url_for("admin_panel") + "?error=Brak+ID+zawodów")

@@ -81,15 +81,11 @@ WinMSS używa formatu **XML rowset** wywodzącego się z ADO (ActiveX Data Objec
 
 ### Strategia parsowania (`parse_winmss_xml`)
 
-```python
-for m in re.finditer(r"<z:row\s+([^>]+)/>", content, re.DOTALL):
-    attrs = dict(re.findall(r"(\w+)='([^']*)'", m.group(1)))
-    rows.append(attrs)
-```
+Wiersz `<z:row … />` dopasowywany jest atrybut po atrybucie, więc wartość może zawierać
+`>` i `/`. Obsługiwane są oba rodzaje cudzysłowów, a encje XML są dekodowane
+(`html.unescape`).
 
 **Ograniczenia parsera regex:**
-- Wartości atrybutów **nie mogą** zawierać apostrofów `'` (brak obsługi encji XML).  
-  WinMSS w praktyce ich nie generuje.
 - Parser pomija elementy inne niż `<z:row … />` (np. deklaracje schematu `<z:Schema>`).
 - Wszystkie wartości są **stringami** — konwersja typów (int, float, bool) odbywa się
   w `build_results()`.

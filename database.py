@@ -12,6 +12,8 @@ import uuid
 from datetime import datetime
 from werkzeug.security import generate_password_hash, check_password_hash
 
+from ranking import recompute_division_points
+
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 os.makedirs(DATA_DIR, exist_ok=True)
 CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
@@ -272,25 +274,34 @@ def get_match(match_id: int) -> dict | None:
     """Load a saved match by id."""
     conn = get_db()
     row = conn.execute(
-        "SELECT data_json FROM matches WHERE id = ?", (match_id,)
+        "SELECT data_json, level FROM matches WHERE id = ?", (match_id,)
     ).fetchone()
     conn.close()
     if row is None:
         return None
-    return json.loads(row["data_json"])
+    data = json.loads(row["data_json"])
+    _apply_level(data, row["level"])
+    return data
+
+
+def _apply_level(data: dict, level: int | None) -> None:
+    """Kolumna `level` (edytowana w panelu) ma pierwszeństwo przed data_json."""
+    if level is not None and "match" in data:
+        data["match"]["level"] = level
 
 
 def get_match_with_multiplier(match_id: int) -> dict | None:
     """Load a saved match by id with multiplier metadata."""
     conn = get_db()
     row = conn.execute(
-        "SELECT data_json, multiplier FROM matches WHERE id = ?", (match_id,)
+        "SELECT data_json, multiplier, level FROM matches WHERE id = ?", (match_id,)
     ).fetchone()
     conn.close()
     if row is None:
         return None
     data = json.loads(row["data_json"])
-    data["match"]["multiplier"] = row["multiplier"] or 1.0
+    _apply_level(data, row["level"])
+    data["match"]["multiplier"] = 1.0 if row["multiplier"] is None else row["multiplier"]
     return data
 
 
@@ -994,6 +1005,9 @@ def apply_division_mappings(match_data: dict, match_id: int | None = None) -> di
         # Zbierz kolory dywizji w mapowaniach
         division_colors = {}
 
+        # Dywizja po mapowaniu → dywizje źródłowe, które się na nią składają
+        sources: dict[str, set[str]] = {}
+
         # Aplikuj mapowania do każdego zawodnika
         for competitor in data.get("competitors", []):
             original_division = competitor.get("division")
@@ -1013,6 +1027,21 @@ def apply_division_mappings(match_data: dict, match_id: int | None = None) -> di
                 if mapped_color:
                     competitor["division_color"] = mapped_color
                     division_colors[competitor["division"]] = mapped_color
+
+            sources.setdefault(competitor.get("division"), set()).add(original_division)
+
+        merged = {target for target, originals in sources.items() if len(originals) > 1}
+        renamed = {
+            next(iter(originals)): target
+            for target, originals in sources.items()
+            if len(originals) == 1 and target not in originals
+        }
+        # Sama zmiana nazwy: przenieś klucze bez przeliczania
+        for stage in data.get("stages", []):
+            best = stage.get("max_hf_by_div") or {}
+            stage["max_hf_by_div"] = {renamed.get(div, div): hf for div, hf in best.items()}
+        # Połączone dywizje mają wspólnego lidera — punkty trzeba policzyć od nowa
+        recompute_division_points(data, merged)
 
         if division_colors:
             data["division_colors"] = division_colors

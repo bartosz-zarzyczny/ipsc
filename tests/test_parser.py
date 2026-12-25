@@ -309,3 +309,31 @@ class TestAddPercentOfBest:
         result = add_percent_of_best(ranked)
         for c in result:
             assert 0.0 <= c["pct"] <= 100.0
+
+
+class TestParseWinmssXmlValues:
+    """PLAN.md P0.4 — encje i znaki specjalne w wartościach atrybutów."""
+
+    def _parse(self, body: str) -> list[dict]:
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".xml", delete=False, encoding="utf-8") as f:
+            f.write(f"<xml xmlns:z='#RowsetSchema'>\n{body}\n</xml>")
+        try:
+            return parse_winmss_xml(f.name)
+        finally:
+            os.unlink(f.name)
+
+    def test_entities_are_decoded(self):
+        rows = self._parse("<z:row Lastname='O&apos;Neil' Firstname='A &amp; B &#x142;'/>")
+        assert rows == [{"Lastname": "O'Neil", "Firstname": "A & B ł"}]
+
+    def test_greater_than_and_slash_do_not_truncate_row(self):
+        rows = self._parse("<z:row Lastname='Ko>wal' StageName='A/>B'/>\n<z:row Lastname='Nowak'/>")
+        assert rows == [{"Lastname": "Ko>wal", "StageName": "A/>B"}, {"Lastname": "Nowak"}]
+
+    def test_double_quoted_value_with_apostrophe(self):
+        rows = self._parse("<z:row Lastname=\"O'Neil\" MemberId='1'/>")
+        assert rows == [{"Lastname": "O'Neil", "MemberId": "1"}]
+
+    def test_schema_elements_are_ignored_and_multiline_rows_parsed(self):
+        rows = self._parse("<s:AttributeType name='x'/>\n<z:row A='1'\n   B='2' />")
+        assert rows == [{"A": "1", "B": "2"}]

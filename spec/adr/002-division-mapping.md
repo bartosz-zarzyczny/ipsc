@@ -67,6 +67,11 @@ Pipeline per zawodnik:
    - Akumuluj w `data.division_colors` (mapa `division_name → color`).
 4. Jeśli brak mapowania dla danej dywizji — zawodnik pozostaje bez zmian.
 
+Po przejściu wszystkich zawodników:
+- gdy kilka dywizji źródłowych trafia do jednej, dla tej dywizji przeliczane są
+  `total_points_in_division`, `stage_scores[].pts` i `max_hf_by_div` (wspólny lider),
+- przy samej zmianie nazwy klucze `max_hf_by_div` są tylko przemianowane.
+
 ## Zasady wynikające z tej decyzji
 
 1. **`apply_division_mappings()` jest wywoływana wyłącznie w warstwie API** — nigdy wewnątrz

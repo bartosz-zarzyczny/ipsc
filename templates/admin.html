@@ -158,7 +158,7 @@
                       <i class="bi bi-pencil"></i> Edytuj
                     </button>
                     <form action="/admin/delete/{{ m.id }}" method="POST" style="display:inline"
-                          onsubmit="return confirm('Usunąć zawody „{{ m.name|e }}”?')">
+                          data-name="{{ m.name }}" onsubmit="return confirm('Usunąć zawody „' + this.dataset.name + '”?')">
                       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                       <button type="submit" class="btn btn-sm btn-outline-danger" title="Usuń">
                         <i class="bi bi-trash"></i> Usuń
@@ -1394,7 +1394,8 @@
     const matchId = button.getAttribute('data-match-id');
     const matchName = button.getAttribute('data-match-name');
     const rankingIds = (button.getAttribute('data-ranking-ids') || '').split(',').filter(x => x);
-    const multiplier = parseFloat(button.getAttribute('data-multiplier')) || 1.0;
+    const rawMultiplier = parseFloat(button.getAttribute('data-multiplier'));
+    const multiplier = Number.isNaN(rawMultiplier) ? 1.0 : rawMultiplier;
     const level = button.getAttribute('data-level') || '1';
     
     document.getElementById('editMatchId').value = matchId;

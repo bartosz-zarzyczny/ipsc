@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "standings.json",
+  "title": "RankingStandingsResponse",
+  "description": "Response returned by GET /api/rankings/{id}/standings.",
+  "type": "object",
+  "required": ["standings"],
+  "additionalProperties": false,
+  "properties": {
+    "standings": {
+      "type": "array",
+      "description": "Ranked competitors, best first.",
+      "items": { "$ref": "#/$defs/StandingRow" }
+    }
+  },
+  "$defs": {
+    "StandingRow": {
+      "type": "object",
+      "required": ["comp_id", "name", "division", "category", "female", "categories", "match_results", "total_pct", "rank", "division_rank"],
+      "additionalProperties": false,
+      "properties": {
+        "comp_id": { "type": ["string", "integer", "null"] },
+        "name": { "type": "string" },
+        "division": { "type": "string" },
+        "category": { "type": "string", "description": "Last known category." },
+        "female": { "type": "boolean" },
+        "categories": { "type": "array", "items": { "type": "string" } },
+        "total_pct": { "type": "number", "minimum": 0 },
+        "rank": { "type": "integer", "minimum": 1, "description": "Place within the returned list; ties share a place." },
+        "division_rank": { "type": "integer", "minimum": 1, "description": "Place within the division; ties share a place." },
+        "match_results": { "type": "array", "items": { "$ref": "#/$defs/MatchResult" } }
+      }
+    },
+    "MatchResult": {
+      "type": "object",
+      "required": ["match_id", "category", "is_disq", "points", "multiplier", "pct_in_div", "multiplied_pct"],
+      "additionalProperties": false,
+      "properties": {
+        "match_id": { "type": "integer", "minimum": 1 },
+        "category": { "type": "string" },
+        "is_disq": { "type": "boolean" },
+        "points": { "type": "number", "minimum": 0, "description": "Points in division; 0 when disqualified." },
+        "multiplier": { "type": "number", "minimum": 0 },
+        "pct_in_div": { "type": "number", "minimum": 0 },
+        "multiplied_pct": { "type": "number", "minimum": 0 }
+      }
+    }
+  }
+}

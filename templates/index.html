@@ -757,7 +757,7 @@ function loadRanking(id) {
   show($loading);
   fetch('/api/rankings/' + id)
     .then(r => r.json())
-    .then(d => { if (d.error) throw new Error(d.error); initRankingResults(d); updateURLState('ranking', id); })
+    .then(async d => { if (d.error) throw new Error(d.error); await initRankingResults(d); updateURLState('ranking', id); })
     .catch(e => { show($upload); uploadErr(e.message); });
 }
 
@@ -962,7 +962,17 @@ function initResults(data) {
 /* ═══════════════════════════════════════════════════════════════════════════
    INIT RANKING RESULTS
 ═══════════════════════════════════════════════════════════════════════════ */
-function initRankingResults(rankingData) {
+async function fetchStandings(rankingId, divisions, category) {
+  const params = new URLSearchParams();
+  divisions.forEach(d => params.append('div', d));
+  if (category) params.set('category', category);
+  const res = await fetch(`/api/rankings/${rankingId}/standings?${params.toString()}`);
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error || res.statusText);
+  return body.standings;
+}
+
+async function initRankingResults(rankingData) {
   // Merge results from all matches in the ranking
   if (!rankingData.matches || rankingData.matches.length === 0) {
     uploadErr('Ranking nie zawiera żadnych zawodów');
@@ -979,7 +989,7 @@ function initRankingResults(rankingData) {
   G.rankingMatches = rankingData.matches.map(m => ({
     id: m.match.id,
     name: m.match.name,
-    multiplier: m.match.multiplier || 1.0,
+    multiplier: m.match.multiplier ?? 1.0,
     competitors: m.competitors,
   }));
 
@@ -991,86 +1001,14 @@ function initRankingResults(rankingData) {
     }
   });
 
-  // Build competitor data with per-match results
-  // Use name+division as unique key (comp_id changes across matches)
-  const compMap = {}; // "Name|Division" -> { name, division, ..., matchResults: [...] }
-  
-  rankingData.matches.forEach((matchData, matchIdx) => {
-    const matchMultiplier = matchData.match.multiplier || 1.0;
-    
-    matchData.competitors.forEach(comp => {
-      const compKey = `${comp.name}|${comp.division}`;
-      if (!compMap[compKey]) {
-        compMap[compKey] = {
-          comp_id: comp.comp_id,
-          name: comp.name,
-          division: comp.division,
-          category: comp.category,
-          female: comp.female,
-          is_disq: comp.is_disq,
-          matchResults: [],
-          categories: {}, // Track which categories they competed in
-        };
-      }
-      const c = compMap[compKey];
-      
-      // Track all categories this competitor competed in
-      if (comp.category) {
-        c.categories[comp.category] = true;
-      }
-      
-      // Update to most recent category (in case it changed)
-      if (comp.category) {
-        c.category = comp.category;
-      }
-      
-      // Get max points_in_division for this competitor's division in this match
-      const divStages = matchData.competitors.filter(mc => mc.division === comp.division && !mc.is_disq);
-      let maxPointsInDiv = 0;
-      divStages.forEach(mc => {
-        if (mc.total_points_in_division && mc.total_points_in_division > maxPointsInDiv) {
-          maxPointsInDiv = mc.total_points_in_division;
-        }
-      });
-      
-      const pctInDiv = maxPointsInDiv > 0 && !comp.is_disq ? (comp.total_points_in_division / maxPointsInDiv * 100) : 0;
-      const multipliedPct = pctInDiv * matchMultiplier;
-      
-      c.matchResults.push({
-        matchId: matchData.match.id,
-        pct_in_div: comp.is_disq ? 0 : pctInDiv,
-        multiplied_pct: comp.is_disq ? 0 : multipliedPct, // With multiplier applied
-        points: comp.total_points_in_division || 0,
-        pointsOverall: comp.total_points || 0,
-        is_disq: comp.is_disq,
-        matchMultiplier: matchMultiplier,
-        matchIdx: matchIdx,
-        category: comp.category, // Store category per match result
-      });
-    });
-  });
-
-  const merged = Object.values(compMap);
-  
-  // Calculate best matches sum (using multiplied scores)
-  merged.forEach(c => {
-    const validResults = c.matchResults.filter(r => !r.is_disq);
-    const topResults = validResults
-      .sort((a, b) => b.multiplied_pct - a.multiplied_pct) // Sort by multiplied value
-      .slice(0, topMatchesCount > 0 ? topMatchesCount : validResults.length);
-    
-    c.total_pct = topResults.reduce((sum, r) => sum + r.multiplied_pct, 0); // Sum multiplied values
-  });
-
-  // Rank non-disqualified competitors
-  const active = merged.filter(c => !c.is_disq).sort((a,b) => b.total_pct - a.total_pct);
-  active.forEach((c, i) => {
-    c.rank = i + 1;
-  });
+  // Klasyfikację liczy serwer (ranking.py)
+  const merged = await fetchStandings(rankingData.id, [], '');
 
   // Store in G.data for ranking view
   G.data = merged;
+  G.rankingRows = merged;
   G.rankingInfo = {
+    id: rankingData.id,
     name: rankingData.name,
     date: rankingData.updated_at?.substring(0, 10) || '–',
     topMatchesCount: topMatchesCount,
@@ -1088,7 +1026,7 @@ function initRankingResults(rankingData) {
   document.getElementById('r-date').textContent = rankingData.updated_at?.substring(0, 10) || '–';
   document.getElementById('r-level').textContent = rankingData.match_count;
   document.getElementById('r-stages').textContent = rankingData.match_count;
-  document.getElementById('r-comps').textContent = merged.filter(c => !c.is_disq).length;
+  document.getElementById('r-comps').textContent = merged.length;
 
   // Update i18n labels
   updateUIText();
@@ -1140,7 +1078,7 @@ function initRankingResults(rankingData) {
   }
 
   // Render ranking table
-  renderRankingTable();
+  await renderRankingTable();
   show($results);
 }
 
@@ -1263,83 +1201,28 @@ function applyFiltersFromURL({ divisions, category, search }) {
   applyFilters();
 }
 
-function renderRankingTable() {
+let rankingRequest = 0;
+
+async function renderRankingTable() {
   // Defensywna kontrola - G.data powinno być tablicą dla rankingu
   if (!Array.isArray(G.data)) {
     console.error('renderRankingTable: G.data is not an array', G.data);
     return;
   }
-  
-  // Get selected division and category
-  const selectedDivs = getSelectedDivisions();
-  const selectedCat = document.getElementById('f-cat').value;
-  
-  // Filter by division and category
-  // IMPORTANT: If category selected, only include competitors who competed in that category
-  let filtered = G.data;
-  if (selectedDivs.length) {
-    filtered = filtered.filter(c => selectedDivs.includes(c.division));
-  }
-  if (selectedCat) {
-    filtered = filtered.filter(c => c.categories && c.categories[selectedCat]);
-  }
-  
-  // Sort by rank (already sorted, but filter may change order)
-  filtered = filtered.filter(c => !c.is_disq).sort((a,b) => a.rank - b.rank);
 
-  // If category is selected, recalculate percentages based only on that category
-  if (selectedCat) {
-    filtered = filtered.map(c => {
-      const compCopy = JSON.parse(JSON.stringify(c));
-      
-      // Filter match results to only include those from selected category
-      const categoryMatchResults = compCopy.matchResults.filter(mr => mr.category === selectedCat);
-      
-      // Recalculate match results for this category
-      compCopy.matchResults = categoryMatchResults.map(result => {
-        // Find max points for this match among competitors in the selected category (and division if selected)
-        let matchCompetitors = G.data
-          .filter(comp => comp.categories && comp.categories[selectedCat] && !comp.is_disq);
-        
-        // Also filter by division if selected
-        if (selectedDivs.length) {
-          matchCompetitors = matchCompetitors.filter(comp => selectedDivs.includes(comp.division));
-        }
-        
-        matchCompetitors = matchCompetitors
-          .map(comp => comp.matchResults.find(mr => mr.matchId === result.matchId && mr.category === selectedCat))
-          .filter(mr => mr && !mr.is_disq);
-        
-        const maxPointsInCategory = Math.max(...matchCompetitors.map(mr => mr.points), 0);
-        
-        // Recalculate percentage based on category max
-        const newPctInDiv = maxPointsInCategory > 0 && result.points > 0 
-          ? (result.points / maxPointsInCategory * 100) 
-          : 0;
-        const newMultipliedPct = newPctInDiv * result.matchMultiplier;
-        
-        return {
-          ...result,
-          pct_in_div: newPctInDiv,
-          multiplied_pct: newMultipliedPct,
-        };
-      });
-      
-      // Recalculate total percentage (using only category match results)
-      const topMatchesCount = G.rankingInfo.topMatchesCount;
-      const validResults = compCopy.matchResults.filter(r => !r.is_disq);
-      const topResults = validResults
-        .sort((a, b) => b.multiplied_pct - a.multiplied_pct)
-        .slice(0, topMatchesCount > 0 ? topMatchesCount : validResults.length);
-      compCopy.total_pct = topResults.reduce((sum, r) => sum + r.multiplied_pct, 0);
-      
-      return compCopy;
-    });
-    
-    // Re-rank based on new totals
-    filtered = filtered.sort((a, b) => b.total_pct - a.total_pct);
-    filtered.forEach((c, i) => { c.rank = i + 1; });
+  const info = G.rankingInfo;
+  const requestNo = ++rankingRequest;
+  let filtered;
+  try {
+    filtered = await fetchStandings(info.id, getSelectedDivisions(), document.getElementById('f-cat').value);
+  } catch (e) {
+    uploadErr(e.message);
+    show($upload);
+    return;
   }
+  // Odpowiedź na nieaktualne filtry albo widok już zamknięty
+  if (requestNo !== rankingRequest || info !== G.rankingInfo) return;
+  G.rankingRows = filtered;
 
   // Update count
   document.getElementById('f-count').textContent = `${filtered.length} ${getTrans('results.competitors')}`;
@@ -1366,9 +1249,9 @@ function renderRankingTable() {
 
   // Build body rows
   let bodyHTML = filtered.map((c, index) => {
-    const rowClass = index === 0 ? 'tr-1' : index === 1 ? 'tr-2' : index === 2 ? 'tr-3' : '';
+    const rowClass = c.rank === 1 ? 'tr-1' : c.rank === 2 ? 'tr-2' : c.rank === 3 ? 'tr-3' : '';
     let row = `<tr class="${rowClass}">
-      <td class="fw-bold" style="width: 30px; text-align: center; padding: 6px 2px">${index + 1}</td>
+      <td class="fw-bold" style="width: 30px; text-align: center; padding: 6px 2px">${c.rank}</td>
       <td title="${esc(c.name)}">
         <div><span class="competitor-name-truncated">${esc(c.name)}</span>${c.female ? ' <i class="bi bi-gender-female text-danger"></i>' : ''}</div>
         <div class="small text-muted">${divBadge(c.division)}</div>
@@ -1376,15 +1259,15 @@ function renderRankingTable() {
     
     // Add per-match percentages
     G.rankingMatches.forEach(m => {
-      const result = c.matchResults.find(r => r.matchId === m.id);
-      const pct = result ? result.multiplied_pct.toFixed(1) : '–';
+      const result = c.match_results.find(r => r.match_id === m.id);
+      const pct = result ? (result.is_disq ? getTrans('results.dsq') : result.multiplied_pct.toFixed(1) + '%') : '–';
       const pctNum = result?.multiplied_pct || 0;
       
       const bgColor = pctNum > 0 ? Math.min(100, pctNum) : 0;
       const opacity = bgColor / 100;
       
       row += `<td style="text-align: center; background: rgba(26, 95, 180, ${opacity * 0.2})">
-        <strong>${pct}%</strong>
+        <strong>${pct}</strong>
       </td>`;
     });
     
@@ -1453,55 +1336,10 @@ function getFiltered() {
 }
 
 function getFilteredRankingCompetitors() {
-  const selectedDivs = getSelectedDivisions();
-  const selectedCat = document.getElementById('f-cat').value;
   const searchEl = document.getElementById('f-search');
   const searchStr = searchEl ? searchEl.value.toLowerCase() : '';
-
-  let filtered = G.data;
-  if (selectedDivs.length) {
-    filtered = filtered.filter(c => selectedDivs.includes(c.division));
-  }
-  if (selectedCat) {
-    filtered = filtered.filter(c => c.categories && c.categories[selectedCat]);
-  }
-  if (searchStr) {
-    filtered = filtered.filter(c => c.name.toLowerCase().includes(searchStr));
-  }
-
-  filtered = filtered.filter(c => !c.is_disq).sort((a, b) => a.rank - b.rank);
-
-  if (selectedCat) {
-    filtered = filtered.map(c => {
-      const compCopy = JSON.parse(JSON.stringify(c));
-      const categoryMatchResults = compCopy.matchResults.filter(mr => mr.category === selectedCat);
-      compCopy.matchResults = categoryMatchResults.map(result => {
-        let matchCompetitors = G.data
-          .filter(comp => comp.categories && comp.categories[selectedCat] && !comp.is_disq);
-        if (selectedDivs.length) {
-          matchCompetitors = matchCompetitors.filter(comp => selectedDivs.includes(comp.division));
-        }
-        matchCompetitors = matchCompetitors
-          .map(comp => comp.matchResults.find(mr => mr.matchId === result.matchId && mr.category === selectedCat))
-          .filter(mr => mr && !mr.is_disq);
-        const maxPointsInCategory = Math.max(...matchCompetitors.map(mr => mr.points), 0);
-        const newPctInDiv = maxPointsInCategory > 0 && result.points > 0
-          ? (result.points / maxPointsInCategory * 100) : 0;
-        return { ...result, pct_in_div: newPctInDiv, multiplied_pct: newPctInDiv * result.matchMultiplier };
-      });
-      const topMatchesCount = G.rankingInfo.topMatchesCount;
-      const validResults = compCopy.matchResults.filter(r => !r.is_disq);
-      const topResults = validResults
-        .sort((a, b) => b.multiplied_pct - a.multiplied_pct)
-        .slice(0, topMatchesCount > 0 ? topMatchesCount : validResults.length);
-      compCopy.total_pct = topResults.reduce((sum, r) => sum + r.multiplied_pct, 0);
-      return compCopy;
-    });
-    filtered = filtered.sort((a, b) => b.total_pct - a.total_pct);
-    filtered.forEach((c, i) => { c.rank = i + 1; });
-  }
-
-  return filtered;
+  const rows = G.rankingRows || [];
+  return searchStr ? rows.filter(c => c.name.toLowerCase().includes(searchStr)) : rows;
 }
 
 function applyFilters() {
@@ -1929,14 +1767,14 @@ function downloadCSV() {
       'Liczba meczów','Łączny % (najlepsze mecze)'
     ];
 
-    const rows = filtered.map((c, idx) => [
-      idx + 1,
+    const rows = filtered.map(c => [
+      c.rank,
       c.comp_id || '',
       c.name || '',
       c.division || '',
       c.category || '',
       c.female ? 'K' : 'M',
-      c.matchResults ? c.matchResults.filter(r => !r.is_disq).length : 0,
+      c.match_results.filter(r => !r.is_disq).length,
       (c.total_pct || 0).toFixed(2) + '%'
     ]);
 
@@ -2045,14 +1883,12 @@ function generateRankingPDFContent() {
   divisions.forEach((div, divIdx) => {
     const competitors = filteredAll
       .filter(c => c.division === div)
-      .sort((a, b) => b.total_pct - a.total_pct);
-    
-    const disqCompetitors = [];
+      .sort((a, b) => a.division_rank - b.division_rank);
 
     html += `
       <div style="page-break-after: auto; margin-bottom: 16px;">
         <h2 style="font-size: 14px; margin: 0 0 8px 0; padding-bottom: 4px; border-bottom: 2px solid ${getDivisionColor(div)};">
-          ${esc(div)} (${competitors.length + disqCompetitors.length})
+          ${esc(div)} (${competitors.length})
         </h2>
         <table style="width: 100%; border-collapse: collapse; margin-bottom: 12px; page-break-inside: avoid;">
           <thead>
@@ -2079,10 +1915,10 @@ function generateRankingPDFContent() {
     `;
 
     // Add active competitors
-    competitors.forEach((c, idx) => {
-      const bgColor = idx === 0 ? '#ffd700' : idx === 1 ? '#c0c0c0' : idx === 2 ? '#cd7f32' : '#ffffff';
+    competitors.forEach(c => {
+      const bgColor = c.division_rank === 1 ? '#ffd700' : c.division_rank === 2 ? '#c0c0c0' : c.division_rank === 3 ? '#cd7f32' : '#ffffff';
       html += `<tr style="background-color: ${bgColor}; border-bottom: 1px solid #ddd; page-break-inside: avoid;">
-        <td style="padding: 4px 2px; text-align: center; border: 1px solid #ddd; font-weight: bold; font-size: 11px;">${idx + 1}</td>
+        <td style="padding: 4px 2px; text-align: center; border: 1px solid #ddd; font-weight: bold; font-size: 11px;">${c.division_rank}</td>
         <td style="padding: 4px 2px; text-align: left; border: 1px solid #ddd; font-size: 11px;">
           ${esc(c.name)}${c.female ? ' ♀' : ''}
         </td>
@@ -2093,31 +1929,18 @@ function generateRankingPDFContent() {
 
       // Add per-match percentages
       G.rankingMatches.forEach(m => {
-        const result = c.matchResults.find(r => r.matchId === m.id);
-        const pct = result ? result.multiplied_pct.toFixed(1) : '-';
+        const result = c.match_results.find(r => r.match_id === m.id);
+        const pct = result ? (result.is_disq ? getTrans('results.dsq') : result.multiplied_pct.toFixed(1) + '%') : '-';
         const opacity = (result?.multiplied_pct || 0) / 100;
         const bgOpacity = Math.min(0.3, opacity * 0.2);
         html += `<td style="padding: 4px 2px; text-align: center; border: 1px solid #ddd; font-size: 10px; background-color: rgba(26, 95, 180, ${bgOpacity});">
-          <strong>${pct}%</strong>
+          <strong>${pct}</strong>
         </td>`;
       });
 
       html += `
         <td style="padding: 4px 2px; text-align: center; border: 1px solid #ddd; font-weight: bold; background-color: #e8f0f8; font-size: 11px;">
           ${c.total_pct.toFixed(1)}%
-        </td>
-      </tr>`;
-    });
-
-    // Add disqualified competitors
-    disqCompetitors.forEach(c => {
-      html += `<tr style="background-color: #ffe8e8; color: #c0392b; border-bottom: 1px solid #ddd; page-break-inside: avoid;">
-        <td style="padding: 4px 2px; text-align: center; border: 1px solid #ddd; font-weight: bold; font-size: 11px;">${getTrans('results.dsq')}</td>
-        <td style="padding: 4px 2px; text-align: left; border: 1px solid #ddd; font-size: 11px;">
-          ${esc(c.name)}${c.female ? ' ♀' : ''}
-        </td>
-        <td colspan="${G.rankingMatches.length + 2}" style="padding: 4px 2px; text-align: center; border: 1px solid #ddd; font-style: italic; font-size: 10px;">
-          ${getTrans('results.disqualified')}
         </td>
       </tr>`;
     });
