@@ -82,31 +82,42 @@ def parse_winmss_xml(path: str) -> list[dict]:
     return rows
 
 
+def _find_expand() -> Optional[str]:
+    """
+    Systemowe narzędzie `expand` z Windows. Na innych systemach polecenie o tej
+    nazwie zamienia tabulatory na spacje, a w Git Bash to ono bywa pierwsze w PATH.
+    """
+    if sys.platform != "win32":
+        return None
+    path = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "expand.exe")
+    return path if os.path.isfile(path) else None
+
+
 def extract_cab(cab_path: str, out_dir: str) -> None:
     """Rozpakowuje plik .cab przy użyciu cabextract lub expand (Windows)."""
     cabextract = shutil.which("cabextract")
     if cabextract:
         result = subprocess.run(
             [cabextract, "-d", out_dir, cab_path],
-            capture_output=True, text=True
+            capture_output=True, text=True, errors="replace"
         )
         if result.returncode != 0:
             raise RuntimeError(f"cabextract błąd:\n{result.stderr}")
         return
 
-    # macOS/Windows: próba z expand
-    expand = shutil.which("expand")
+    expand = _find_expand()
     if expand:
         result = subprocess.run(
             [expand, cab_path, "-F:*", out_dir],
-            capture_output=True, text=True
+            capture_output=True, text=True, errors="replace"
         )
         if result.returncode == 0:
             return
+        raise RuntimeError(f"expand błąd:\n{result.stdout}{result.stderr}")
 
     raise RuntimeError(
         "Nie znaleziono narzędzia do rozpakowywania .cab.\n"
-        "Zainstaluj cabextract: brew install cabextract"
+        "Zainstaluj cabextract (np. apt install cabextract, brew install cabextract)."
     )
 
 
@@ -641,6 +652,12 @@ def main():
         help="Pokaż ranking per tor (A/B/C/D/M/PE)"
     )
     args = parser.parse_args()
+
+    # Przekierowane wyjście na Windows używa cp1250/cp1252, które nie mają
+    # części znaków z tabel — bez tego program kończy się UnicodeEncodeError.
+    for stream in (sys.stdout, sys.stderr):
+        if not stream.isatty() and hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
 
     cab_path = args.cabfile
     if not os.path.exists(cab_path):

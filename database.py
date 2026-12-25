@@ -6,6 +6,7 @@ SQLite database for persisting match results.
 from __future__ import annotations
 import hashlib
 import json
+import logging
 import os
 import re
 import secrets
@@ -15,6 +16,8 @@ from datetime import datetime
 from werkzeug.security import generate_password_hash, check_password_hash
 
 from ranking import recompute_division_points
+
+logger = logging.getLogger(__name__)
 
 _COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
 
@@ -214,17 +217,20 @@ def init_db() -> None:
         conn.commit()
         conn.close()
         
-        print(f"✓ Baza danych zainicjalizowana: {DB_PATH}")
+        logger.info("Baza danych zainicjalizowana: %s", DB_PATH)
         
         # Dodaj domyślnego użytkownika jeśli baza jest nowa
         if not list_users():
             random_password = secrets.token_urlsafe(16)
             add_user("admin", raw_password=random_password)
-            print(f"✓ Domyślny użytkownik 'admin' utworzony")
-            print(f"✓ Hasło startowe: {random_password}  ← zmień po pierwszym logowaniu!")
+            # WARNING, żeby hasło było widoczne także bez konfiguracji logowania
+            logger.warning(
+                "Utworzono użytkownika 'admin'. Hasło startowe: %s (zmień po pierwszym logowaniu)",
+                random_password,
+            )
     
     except Exception as e:
-        print(f"✗ Błąd inicjalizacji bazy: {e}")
+        logger.error("Błąd inicjalizacji bazy: %s", e)
         raise
 
 
@@ -681,7 +687,7 @@ def update_competitor_name(match_id: int, comp_id: str, firstname: str, lastname
         conn.close()
         return True
     except Exception as e:
-        print(f"Błąd aktualizacji zawodnika: {e}")
+        logger.exception("Błąd aktualizacji zawodnika")
         conn.close()
         return False
 
@@ -721,7 +727,7 @@ def delete_competitor_from_match(match_id: int, comp_id: str) -> bool:
         conn.close()
         return True
     except Exception as e:
-        print(f"Błąd usuwania zawodnika: {e}")
+        logger.exception("Błąd usuwania zawodnika")
         conn.close()
         return False
 
@@ -781,7 +787,7 @@ def set_division_mapping(match_id: int, source_division: str, mapped_division_id
         conn.commit()
         return True
     except Exception as e:
-        print(f"Błąd mapowania dywizji: {e}")
+        logger.exception("Błąd mapowania dywizji")
         return False
     finally:
         conn.close()
@@ -835,7 +841,7 @@ def copy_division_mappings(source_match_id: int, target_match_id: int) -> bool:
         conn.close()
         return True
     except Exception as e:
-        print(f"Błąd kopiowania mapowania dywizji: {e}")
+        logger.exception("Błąd kopiowania mapowania dywizji")
         return False
 
 
@@ -867,7 +873,7 @@ def get_imported_divisions(match_id: int | None = None) -> list[str]:
         divisions = [row["division"] for row in rows if row["division"]]
         return sorted(list(set(divisions)))
     except Exception as e:
-        print(f"Błąd pobierania dywizji: {e}")
+        logger.exception("Błąd pobierania dywizji")
         return []
     finally:
         conn.close()
@@ -916,7 +922,7 @@ def add_standard_division(division_id: int, name: str, description: str = "") ->
     except sqlite3.IntegrityError:
         return False  # Already exists or name is not unique
     except Exception as e:
-        print(f"Błąd dodawania dywizji: {e}")
+        logger.exception("Błąd dodawania dywizji")
         return False
     finally:
         conn.close()
@@ -937,7 +943,7 @@ def update_standard_division(division_id: int, name: str, description: str = "")
         conn.commit()
         return conn.total_changes > 0
     except Exception as e:
-        print(f"Błąd aktualizacji dywizji: {e}")
+        logger.exception("Błąd aktualizacji dywizji")
         return False
     finally:
         conn.close()
@@ -961,7 +967,7 @@ def delete_standard_division(division_id: int) -> bool:
         conn.commit()
         return conn.total_changes > 0
     except Exception as e:
-        print(f"Błąd usuwania dywizji: {e}")
+        logger.exception("Błąd usuwania dywizji")
         return False
     finally:
         conn.close()
@@ -1008,10 +1014,10 @@ def init_standard_divisions_from_json(divisions_list: list[dict]) -> bool:
         
         conn.commit()
         count = len(divisions_list)
-        print(f"✓ Załadowano/Zaktualizowano {count} standardowych dywizji w bazie")
+        logger.info("Zapisano %d standardowych dywizji w bazie", count)
         return True
     except Exception as e:
-        print(f"Błąd inicjalizacji dywizji: {e}")
+        logger.exception("Błąd inicjalizacji dywizji")
         return False
     finally:
         conn.close()
@@ -1076,6 +1082,6 @@ def apply_division_mappings(match_data: dict, match_id: int | None = None) -> di
 
         return data
     except Exception as e:
-        print(f"Błąd stosowania mapowań dywizji: {e}")
+        logger.exception("Błąd stosowania mapowań dywizji")
         return match_data
 

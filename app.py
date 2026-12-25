@@ -8,6 +8,7 @@ Otwórz:   http://localhost:5000
 
 from __future__ import annotations
 import json
+import logging
 import os
 import secrets
 import tempfile
@@ -63,6 +64,11 @@ from database import (
     is_valid_color,
     get_session_token,
 )
+
+# Komunikaty startowe (w tym hasło pierwszego użytkownika) idą przez logging na stderr
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logger = logging.getLogger(__name__)
+
 
 def _security_config(environ) -> dict:
     """Ustawienia klucza i ciasteczka sesji ze zmiennych środowiskowych."""
@@ -144,7 +150,7 @@ def _ensure_standard_divisions_exist():
     """Ensure standard divisions exist in database. If not, create defaults."""
     existing = get_standard_divisions()
     if len(existing) > 0:
-        print(f"✓ Dywizje już istniejące: {len(existing)} pozycji")
+        logger.info("Dywizje już istniejące: %d pozycji", len(existing))
         return existing
     
     # Domyślne dywizje
@@ -168,7 +174,7 @@ def _ensure_standard_divisions_exist():
         {"id": 17, "name": "Karabin Standard"},
     ]
     
-    print(f"[STARTUP] Baza nowa - wpisuję 17 domyślnych dywizji...")
+    logger.info("Baza nowa - wpisuję %d domyślnych dywizji", len(default_divisions))
     init_standard_divisions_from_json(default_divisions)
     return default_divisions
 
@@ -1028,9 +1034,9 @@ if __name__ == "__main__":
         def _open():
             webbrowser.open("http://localhost:5000")
         threading.Timer(1.2, _open).start()
-        print("WinMSS Web UI → http://localhost:5000  (Ctrl+C aby zatrzymać)")
+        logger.info("WinMSS Web UI: http://localhost:5000  (Ctrl+C aby zatrzymać)")
     else:
         # Docker - słuchaj na 0.0.0.0
-        print("WinMSS Web UI running in Docker on 0.0.0.0:5000")
+        logger.info("WinMSS Web UI running in Docker on 0.0.0.0:5000")
     
     app.run(host='0.0.0.0', port=5000, debug=False)

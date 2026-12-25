@@ -17,8 +17,9 @@ extract_cab(cab_path, out_dir)
     ├─ Sprawdź dostępność narzędzia:
     │    1. cabextract  (preferowane: cross-platform, brew install cabextract)
     │       └─ cabextract -d <out_dir> <cab_path>
-    │    2. expand      (wbudowane macOS/Windows)
-    │       └─ expand <cab_path> -F:* <out_dir>
+    │    2. expand.exe  (tylko Windows, zawsze %SystemRoot%\System32\expand.exe —
+    │       │            nie GNU `expand` z PATH, np. w Git Bash)
+    │       └─ expand.exe <cab_path> -F:* <out_dir>
     │    3. Żadne nie znalezione → RuntimeError z instrukcją instalacji
     │
     ▼
