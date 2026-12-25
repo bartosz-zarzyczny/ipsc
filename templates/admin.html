@@ -7,6 +7,8 @@
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" crossorigin="anonymous" rel="stylesheet">
+  <!-- W <head>, żeby pytanie o potwierdzenie działało, zanim załaduje się reszta skryptów -->
+  <script src="{{ url_for('static', filename='js/confirm.js') }}"></script>
   <style>
     body { background: #f0f2f5; }
     .admin-header { background: #1a2236; color: #fff; padding: 16px 0; }
@@ -145,14 +147,14 @@
                   <td class="text-muted small">{{ m.created_at }}</td>
                   <td class="text-end">
                     <button type="button" class="btn btn-sm btn-outline-primary" 
-                      onclick="openEditMatchModal(this)" 
+                      data-action="edit-match" 
                       data-bs-toggle="modal" data-bs-target="#editMatchModal" 
                       data-match-id="{{ m.id }}" data-match-name="{{ m.name|e }}" data-ranking-ids="{{ m.ranking_ids|join(',') }}" data-multiplier="{{ m.multiplier }}" data-level="{{ m.level }}"
                       title="Edytuj zawody">
                       <i class="bi bi-pencil"></i> Edytuj
                     </button>
                     <form action="/admin/delete/{{ m.id }}" method="POST" style="display:inline"
-                          data-name="{{ m.name }}" onsubmit="return confirm('Usunąć zawody „' + this.dataset.name + '”?')">
+                          data-confirm="Usunąć zawody „{{ m.name }}”?">
                       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                       <button type="submit" class="btn btn-sm btn-outline-danger" title="Usuń">
                         <i class="bi bi-trash"></i> Usuń
@@ -283,8 +285,7 @@
                       <i class="bi bi-pencil"></i> Edytuj
                     </a>
                     <form action="/admin/rankings/{{ ranking.id }}/delete" method="POST" style="display:inline"
-                          data-name="{{ ranking.name }}"
-                          onsubmit="return confirm('Usunąć ranking „' + this.dataset.name + '“?{% if ranking.match_count > 0 %}\n\nRanking musi być pusty. Najpierw usuń wszystkie przypisane zawody.{% endif %}')">
+                          data-confirm="Usunąć ranking „{{ ranking.name }}“?{% if ranking.match_count > 0 %}&#10;&#10;Ranking musi być pusty. Najpierw usuń wszystkie przypisane zawody.{% endif %}">
                       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                       <button type="submit" class="btn btn-sm btn-outline-danger" title="Usuń" {% if ranking.match_count > 0 %}disabled{% endif %}>
                         <i class="bi bi-trash"></i> Usuń
@@ -456,8 +457,7 @@
                   <td class="text-muted">{{ u.created_at }}</td>
                   <td class="text-end">
                     <form action="/admin/users/{{ u.id }}" method="POST" style="display:inline"
-                          data-name="{{ u.username }}"
-                          onsubmit="return confirm('Usunąć użytkownika „' + this.dataset.name + '”?{% if users|length == 1 %}\n\nUwaga: To ostatni użytkownik!{% endif %}')">
+                          data-confirm="Usunąć użytkownika „{{ u.username }}”?{% if users|length == 1 %}&#10;&#10;Uwaga: To ostatni użytkownik!{% endif %}">
                       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                       <button type="submit" class="btn btn-sm btn-outline-danger" title="Usuń"{% if users|length == 1 %} disabled{% endif %}>
                         <i class="bi bi-trash"></i> Usuń
@@ -501,14 +501,14 @@
               <option value="{{ m.id }}">{{ m.name }} ({{ m.date or 'brak daty' }})</option>
               {% endfor %}
             </select>
-            <button id="copyDivisionsMappingBtn" type="button" class="btn btn-secondary" onclick="copyDivisionMappings()" title="Skopiuj wszystkie mapowania z wybranych zawodów">
+            <button id="copyDivisionsMappingBtn" type="button" class="btn btn-secondary" data-action="copy-divisions" title="Skopiuj wszystkie mapowania z wybranych zawodów">
               <i class="bi bi-files"></i> Kopiuj mapowanie
             </button>
           </div>
 
           <div id="divisionsContainer" style="display:none;">
             <div class="d-flex justify-content-end mb-2">
-              <button id="saveDivisionsMappingBtn" type="button" class="btn btn-sm btn-success" onclick="saveAllDivisionMappings()">
+              <button id="saveDivisionsMappingBtn" type="button" class="btn btn-sm btn-success" data-action="save-divisions">
                 <i class="bi bi-save"></i> Zapisz mapowania
               </button>
             </div>
@@ -548,7 +548,7 @@
               <div class="input-group input-group-sm">
                 <input type="number" id="newDivisionId" class="form-control" placeholder="ID" min="1" max="999">
                 <input type="text" id="newDivisionName" class="form-control" placeholder="Nazwa dywizji">
-                <button class="btn btn-success" type="button" onclick="addNewDivision()">
+                <button class="btn btn-success" type="button" data-action="add-division">
                   <i class="bi bi-plus-lg"></i> Dodaj
                 </button>
               </div>

@@ -177,9 +177,9 @@ def test_match_name_is_not_placed_inside_inline_script(admin_client):
 
     page = admin_client.get("/admin").get_data(as_text=True)
 
-    handlers = [part.split('"')[0] for part in page.split('onsubmit="')[1:]]
-    assert handlers
-    assert not any("alert(1)" in handler for handler in handlers)
+    # Nazwa jest tylko w atrybucie, z apostrofem zapisanym jako encja
+    assert 'data-confirm="Usunąć zawody „Men&#39;s Cup&#39;);alert(1);//”?"' in page
+    assert "onsubmit" not in page
 
 
 # --- P0.10 -----------------------------------------------------------------

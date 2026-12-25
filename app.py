@@ -72,12 +72,12 @@ limiter.init_app(app)
 
 init_db()
 
-# Skrypty i style w szablonach są wbudowane w HTML, stąd 'unsafe-inline'. CSP
-# ogranicza mimo to źródła zewnętrzne, wysyłkę formularzy i osadzanie w ramkach.
+# Skrypty są w static/js/, więc script-src nie dopuszcza kodu wbudowanego w HTML.
+# Style w szablonach i atrybutach style nadal są wbudowane, stąd 'unsafe-inline'.
 SECURITY_HEADERS = {
     "Content-Security-Policy": "; ".join((
         "default-src 'self'",
-        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com",
+        "script-src 'self' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com",
         "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net",
         "font-src 'self' data: https://cdn.jsdelivr.net",
         "img-src 'self' data: blob:",

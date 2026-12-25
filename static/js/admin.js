@@ -789,11 +789,6 @@
     }
   }
   
-  // Udostępnij funkcje globalnie dla onclick handlerów
-  window.updateDivisionMapping = updateDivisionMapping;
-  window.clearDivisionMapping = clearDivisionMapping;
-  window.saveAllDivisionMappings = saveAllDivisionMappings;
-  
   // Wczytaj mapowania dywizji gdy zakładka się pokaże
   document.getElementById('divisions-tab').addEventListener('shown.bs.tab', function() {
     initializeDOMElements();
@@ -993,3 +988,14 @@
       checkbox.checked = rankingIds.includes(checkbox.value);
     });
   };
+
+  // Przyciski z atrybutem data-action (CSP nie dopuszcza atrybutów onclick w HTML)
+  const ADMIN_ACTIONS = {
+    'edit-match':     button => window.openEditMatchModal(button),
+    'copy-divisions': () => copyDivisionMappings(),
+    'save-divisions': () => saveAllDivisionMappings(),
+    'add-division':   () => addNewDivision(),
+  };
+  document.querySelectorAll('[data-action]').forEach(button => {
+    button.onclick = () => ADMIN_ACTIONS[button.dataset.action](button);
+  });

@@ -178,7 +178,7 @@ def test_pages_work_under_csp(server, page):
         page.wait_for_selector("#overall-body tr")
         page.evaluate("document.fonts.load('16px bootstrap-icons')")
         with page.expect_download() as download:
-            page.click("button[onclick='downloadPDF()']")
+            page.click("button[data-action='download-pdf']")
         with open(download.value.path(), "rb") as f:
             assert f.read(5) == b"%PDF-"
 

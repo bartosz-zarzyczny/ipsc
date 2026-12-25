@@ -216,7 +216,7 @@ function loadMatchList() {
       noMatches.classList.add('d-none');
       container.classList.remove('d-none');
       list.innerHTML = matches.map(m => `
-        <div class="match-item" onclick="loadMatch(${m.id})">
+        <div class="match-item" data-id="${m.id}">
           <div class="match-info">
             <div class="match-title">${esc(m.name)}</div>
             <div class="match-meta-sm">
@@ -227,6 +227,7 @@ function loadMatchList() {
           </div>
         </div>
       `).join('');
+      list.querySelectorAll('.match-item').forEach(el => el.onclick = () => loadMatch(Number(el.dataset.id)));
     });
 }
 
@@ -253,7 +254,7 @@ function loadRankingList() {
       noRankings.classList.add('d-none');
       container.classList.remove('d-none');
       list.innerHTML = rankings.map(r => `
-        <div class="match-item" onclick="loadRanking(${r.id})">
+        <div class="match-item" data-id="${r.id}">
           <div class="match-info">
             <div class="match-title">${esc(r.name)}</div>
             <div class="match-meta-sm">
@@ -263,6 +264,7 @@ function loadRankingList() {
           </div>
         </div>
       `).join('');
+      list.querySelectorAll('.match-item').forEach(el => el.onclick = () => loadRanking(Number(el.dataset.id)));
     });
 }
 
@@ -453,8 +455,9 @@ function initResults(data) {
   // Stage buttons
   const sb = document.getElementById('stage-btns');
   sb.innerHTML = data.stages.map((s, i) =>
-    `<button class="sbtn${i === 0 ? ' active' : ''}" onclick="selectStage(${i},this)">${getTrans('table.stage')} ${i+1}/<small class="ms-1 opacity-60">${data.stages.length}</small></button>`
+    `<button class="sbtn${i === 0 ? ' active' : ''}" data-stage="${i}">${getTrans('table.stage')} ${i+1}/<small class="ms-1 opacity-60">${data.stages.length}</small></button>`
   ).join('');
+  sb.querySelectorAll('.sbtn').forEach(b => b.onclick = () => selectStage(Number(b.dataset.stage), b));
 
   G.tab = 'overall';
   highlightTab('overall');
@@ -998,17 +1001,18 @@ function renderOverall(list) {
 
   // Head with translated labels
   const headLabels = [
-    `<th onclick="doSort('rank')" title="${getTrans('table.place')}">${getTrans('table.place')}${sortArrow('rank')}</th>`,
-    `<th onclick="doSort('comp_id')" title="${getTrans('table.number')}">${getTrans('table.number')}${sortArrow('comp_id')}</th>`,
-    `<th onclick="doSort('name')" title="${getTrans('table.competitor')}">${getTrans('table.competitor')}${sortArrow('name')}</th>`,
-    `<th onclick="doSort('division')" title="${getTrans('table.division')}">${getTrans('table.division')}${sortArrow('division')}</th>`,
-    `<th onclick="doSort('category')" title="${getTrans('table.category')}">${getTrans('table.category')}${sortArrow('category')}</th>`,
-    `<th onclick="doSort('total_points')" title="${getTrans('table.points')}">${getTrans('table.points')}${sortArrow('total_points')}</th>`,
-    `<th onclick="doSort('total_time')" title="${getTrans('table.time')}">${getTrans('table.time')}${sortArrow('total_time')}</th>`,
-    `<th onclick="doSort('overall_hf')" title="${getTrans('table.hf')}">${getTrans('table.hf')}${sortArrow('overall_hf')}</th>`,
-    `<th onclick="doSort('pct')" title="${getTrans('table.percentage')}">${getTrans('table.percentage')}${sortArrow('pct')}</th>`,
+    `<th data-sort="rank" title="${getTrans('table.place')}">${getTrans('table.place')}${sortArrow('rank')}</th>`,
+    `<th data-sort="comp_id" title="${getTrans('table.number')}">${getTrans('table.number')}${sortArrow('comp_id')}</th>`,
+    `<th data-sort="name" title="${getTrans('table.competitor')}">${getTrans('table.competitor')}${sortArrow('name')}</th>`,
+    `<th data-sort="division" title="${getTrans('table.division')}">${getTrans('table.division')}${sortArrow('division')}</th>`,
+    `<th data-sort="category" title="${getTrans('table.category')}">${getTrans('table.category')}${sortArrow('category')}</th>`,
+    `<th data-sort="total_points" title="${getTrans('table.points')}">${getTrans('table.points')}${sortArrow('total_points')}</th>`,
+    `<th data-sort="total_time" title="${getTrans('table.time')}">${getTrans('table.time')}${sortArrow('total_time')}</th>`,
+    `<th data-sort="overall_hf" title="${getTrans('table.hf')}">${getTrans('table.hf')}${sortArrow('overall_hf')}</th>`,
+    `<th data-sort="pct" title="${getTrans('table.percentage')}">${getTrans('table.percentage')}${sortArrow('pct')}</th>`,
   ];
   document.getElementById('overall-head').innerHTML = headLabels.join('') + `<th title="${getTrans('table.expand')}"><i class="bi bi-chevron-down"></i></th>`;
+  document.querySelectorAll('#overall-head th[data-sort]').forEach(th => th.onclick = () => doSort(th.dataset.sort));
 
   // Body
   document.getElementById('overall-body').innerHTML = data.map((c, index) => {
@@ -1028,7 +1032,7 @@ function renderOverall(list) {
     const hf  = c.is_disq ? '-' : `<span class="hf">${c.overall_hf.toFixed(4)}</span>`;
     const fem = c.female   ? ' <i class="bi bi-gender-female text-danger" title="Kobieta"></i>' : '';
 
-    return `<tr class="${rc} expandable" data-uid="${esc(c.comp_id)}" onclick="toggleDetail(this,${Number(c.comp_id)})">
+    return `<tr class="${rc} expandable" data-uid="${esc(c.comp_id)}">
       <td>${rnk}</td>
       <td class="text-muted">${esc(c.comp_id)}</td>
       <td>${esc(c.name)}${fem}</td>
@@ -1041,6 +1045,8 @@ function renderOverall(list) {
       <td class="text-muted text-center"><i class="bi bi-chevron-down small"></i></td>
     </tr>`;
   }).join('');
+  document.querySelectorAll('#overall-body tr.expandable').forEach(tr =>
+    tr.onclick = () => toggleDetail(tr, Number(tr.dataset.uid)));
   
   // Translate all dynamic elements
   updateUIText();
@@ -1660,3 +1666,24 @@ function rankEmoji(r) {
   if (r === 3) return '🥉&nbsp;<strong>3</strong>';
   return r;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   OBSŁUGA PRZYCISKÓW (CSP nie dopuszcza atrybutów onclick w HTML)
+═══════════════════════════════════════════════════════════════════════════ */
+const ACTIONS = {
+  'toggle-lang':     () => toggleLangPanel(),
+  'change-lang':     el => changeLanguage(el.dataset.lang),
+  'main-tab':        el => switchMainTab(el.dataset.tab),
+  'result-tab':      el => switchTab(el.dataset.tab),
+  'copy-url':        el => copyCurrentURL(el),
+  'download-pdf':    () => downloadPDF(),
+  'download-csv':    () => downloadCSV(),
+  'reset':           () => resetUI(),
+  'clear-divisions': () => clearDivisionFilters(),
+  'clear-category':  () => clearCategoryFilter(),
+  'clear-all':       () => clearAllFilters(),
+};
+document.querySelectorAll('[data-action]').forEach(el => {
+  el.onclick = () => ACTIONS[el.dataset.action](el);
+});
+document.getElementById('f-cat').onchange = () => applyFilters();

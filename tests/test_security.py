@@ -266,16 +266,38 @@ def test_message_is_shown_once_and_tab_is_kept(admin_client):
 
 # --- P1.6 -------------------------------------------------------------------
 
-def test_names_are_not_placed_inside_inline_scripts(admin_client):
+def test_names_are_not_placed_inside_scripts(admin_client):
     payload = "x');alert(1);//"
     db.add_ranking(payload, [])
     db.add_user(payload, "haslo-testowe")
 
     page = admin_client.get("/admin").get_data(as_text=True)
 
-    handlers = [part.split('"')[0] for part in page.split('onsubmit="')[1:]]
-    assert handlers
-    assert not any("alert(1)" in handler for handler in handlers)
+    questions = re.findall(r'data-confirm="([^"]*)"', page)
+    assert any("alert(1)" in question for question in questions)
+    assert not re.search(r"\son[a-z]+\s*=", page)
+
+
+@pytest.mark.parametrize("template", ["index.html", "admin.html", "admin_login.html"])
+def test_templates_have_no_inline_scripts(template):
+    """CSP bez 'unsafe-inline' zablokowałaby je w przeglądarce (PLAN.md P3.6)."""
+    html = (TEMPLATES / template).read_text(encoding="utf-8")
+
+    assert not re.search(r"<script(?![^>]*\ssrc=)", html)
+    assert not re.search(r"""\son[a-z]+\s*=\s*["']""", html)
+
+
+def test_scripts_do_not_generate_inline_handlers():
+    for script in (TEMPLATES.parent / "static" / "js").glob("*.js"):
+        source = script.read_text(encoding="utf-8")
+        assert not re.search(r"""<[^>]*\son[a-z]+\s*=""", source), script.name
+
+
+def test_csp_blocks_inline_scripts(client):
+    policy = client.get("/").headers["Content-Security-Policy"]
+    script_src = next(p for p in policy.split("; ") if p.startswith("script-src"))
+
+    assert "'unsafe-inline'" not in script_src and "'unsafe-eval'" not in script_src
 
 
 # --- P1.12 ------------------------------------------------------------------
