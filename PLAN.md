@@ -131,31 +131,38 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
 
 ### Import i obsługa błędów
 
-- [ ] **P2.1 Błąd importu lub przypisania raportowany jako sukces** ✅
+- [x] **P2.1 Błąd importu lub przypisania raportowany jako sukces** ✅
   - Gdzie: [app.py](app.py#L474), [app.py](app.py#L501), [database.py](database.py#L437)
   - Problem: nieistniejący ranking daje komunikat o sukcesie; wynik `add_match_to_ranking()`, `update_match_rankings()` i pozostałych `update_*` jest ignorowany.
   - Poprawka: import i przypisanie w jednej transakcji, sprawdzać wynik.
+  - **Zrobione:** zawody i przypisanie do rankingu to jedna transakcja; edycja zawodów zapisuje wszystko albo nic; błędy (brak rankingu, zawodów, niepoprawne liczby, odmowa usunięcia) są zgłaszane przez `flash`.
 
-- [ ] **P2.2 Zapisywane są puste mecze** ✅ (śmieciowy plik na Windows), 🔍 (CAB bez XML)
+- [x] **P2.2 Zapisywane są puste mecze** ✅ (śmieciowy plik na Windows), 🔍 (CAB bez XML)
   - Gdzie: [winmss_results.py](winmss_results.py#L76), [winmss_results.py](winmss_results.py#L108)
   - Poprawka: sprawdzać nagłówek `MSCF`; wymagać `THEMATCH.XML`, `ENROLLED.XML`, `STAGE.XML`, `SCORE.XML`; ograniczyć rozmiar po rozpakowaniu i czas działania procesu (`timeout`).
+  - **Zrobione:** sprawdzane są nagłówek `MSCF`, liczba plików (200) i rozmiar po rozpakowaniu (100 MB), czas działania (120 s) oraz obecność `THEMATCH`, `MEMBER`, `ENROLLED`, `STAGE`, `SCORE`. Prawdziwy plik z zawodów (142 zawodników) nadal się wczytuje; sprawdzone z `expand.exe`, z `cabextract` nie (brak na tym komputerze). Wcześniej zapisane puste mecze trzeba usunąć ręcznie.
 
-- [ ] **P2.3 Błędy 500 w API administratora** ✅
+- [x] **P2.3 Błędy 500 w API administratora** ✅
   - `name: null` przy dodawaniu dywizji ([app.py](app.py#L849)); mapowanie na nieistniejącą dywizję ([app.py](app.py#L801)). Zwracać 400 i walidować typy we wszystkich endpointach JSON.
+  - **Zrobione:** złe typy, brak obiektu JSON i liczby poza zakresem dają 400 (`invalid_input`), brakujące zawody i dywizje 404.
 
-- [ ] **P2.4 Błąd tworzenia użytkownika jest połykany** 🔍
+- [x] **P2.4 Błąd tworzenia użytkownika jest połykany** 🔍
   - Gdzie: [app.py](app.py#L608) — pokazać komunikat (np. zajęty login).
+  - **Zrobione:** panel pokazuje komunikat (zajęty login, puste pola, inny błąd) oraz potwierdzenie dodania.
 
 ### Baza danych
 
-- [ ] **P2.5 Równoległe edycje mogą się nadpisać** 🔍
+- [x] **P2.5 Równoległe edycje mogą się nadpisać** 🔍
   - Gdzie: [database.py](database.py#L609), [database.py](database.py#L655) — odczyt i zapis JSON bez transakcji. Użyć `BEGIN IMMEDIATE`.
+  - **Zrobione:** zapisy i odczyt-zapis JSON w transakcji `BEGIN IMMEDIATE`.
 
-- [ ] **P2.6 Połączenia nie zawsze są zamykane** 🔍
+- [x] **P2.6 Połączenia nie zawsze są zamykane** 🔍
   - Gdzie: np. `add_ranking()`, `add_user()`, `copy_division_mappings()`. Wprowadzić jeden context manager z commit/rollback/close.
+  - **Zrobione:** jeden context manager `_db()` (commit, rollback, close) dla wszystkich operacji.
 
-- [ ] **P2.7 Migracje schematu** 🔍
+- [x] **P2.7 Migracje schematu** 🔍
   - Gdzie: [database.py](database.py#L50). `DROP TABLE IF EXISTS division_mappings_legacy` przy każdym starcie może skasować dane po przerwanej migracji. Wprowadzić `PRAGMA user_version`.
+  - **Zrobione:** `PRAGMA user_version`, migracja w jednej transakcji, odzyskiwanie danych z `division_mappings_legacy`; stare mapowania globalne przypisywane do zawodów (oryginał w `*_global_backup`). Sprawdzone na bazach odtworzonych ze starych schematów z historii gita.
 
 ### Docker i uruchamianie
 
@@ -170,9 +177,10 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
 - [ ] **P2.11 Montowanie `./WinMSS.cab`** 🔍
   - Gdy pliku brak, Docker tworzy katalog o tej nazwie. Usunąć montowanie albo przenieść je do opcjonalnego pliku override.
 
-- [ ] **P2.12 Start na Windows** ✅
+- [x] **P2.12 Start na Windows** ✅
   - `print("✓ …")` wywraca aplikację przy przekierowanym wyjściu (cp1250/cp1252). Użyć `logging` i znaków ASCII lub wymusić UTF-8.
   - W Git Bash znajdowane jest GNU `expand` zamiast systemowego. Na Windows wskazywać `%SystemRoot%\System32\expand.exe`.
+  - **Zrobione:** `logging` zamiast `print`, CLI wymusza UTF-8 przy przekierowanym wyjściu, na Windows zawsze `System32\expand.exe`. Hasło startowe jest teraz w logu w linii „Hasło startowe: …” na stderr.
 
 ---
 
