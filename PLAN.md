@@ -49,18 +49,20 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
   - Gdzie: [templates/index.html](templates/index.html#L1068) (także linie 1341 i 1501)
   - Problem: równe wyniki dostają kolejne miejsca, a w meczu to samo miejsce ([winmss_results.py](winmss_results.py#L312)).
 
-- [ ] **P0.7 Poziom zawodów liczony niespójnie** 🔍
+- [x] **P0.7 Poziom zawodów liczony niespójnie** 🔍
   - **Ponownie otwarte (8 nowych plików):** wszystkie pliki mają `MatchLevel=1`, także te z „L1” i „L2” w nazwie, więc pole nie niesie informacji o poziomie. Wniosek o liczeniu od zera opierał się na jednym pliku i był przedwczesny. Dziś zawody bez poziomu w nazwie dostają L2 (w web i CLI). Potrzebna decyzja, jaki ma być poziom domyślny; poziom można poprawić w panelu.
   - **Zrobione:** plik z historii gita (zawody „L2”, `MatchLevel=1`) potwierdza CLI; web dodaje teraz 1. Poziom poprawiony w panelu jest też widoczny w wynikach. Stare importy z błędnym poziomem trzeba poprawić w panelu.
   - Gdzie: CLI [winmss_results.py](winmss_results.py#L647) (`MatchLevel + 1`), web [app.py](app.py#L211) (bez `+1`)
   - Poprawka: ustalić na prawdziwym pliku, która wersja jest poprawna.
+  - **Zrobione 2026-12-26 (decyzja właściciela):** bez poziomu w nazwie przyjmowane jest L1, w panelu i w CLI; pole `MatchLevel` jest pomijane.
 
-- [ ] **P0.8 Kolizje i niespójne nazwy dywizji** 🔍
+- [x] **P0.8 Kolizje i niespójne nazwy dywizji** 🔍
   - **Dane z 8 nowych plików:** 6 to shotgun (`FirearmId=3`, `DivId` 10–13, zgodne z parserem). `liga-legion` i `tas` mają `FirearmId=1` i `DivId` 1, 2, 4, 18, 24, 29, 31, 50. Parser pokazuje 4 jako „Modified” (nazwa z shotguna), a 18–50 jako „DivNN”. Pliki nie zawierają słownika nazw, więc potrzebne są nazwy tych dywizji z oficjalnych wyników.
   - **Częściowo:** import zapisuje `FirearmId`; w rankingu dywizje o tej samej nazwie, ale różnej broni, nie są już łączone (starsze importy bez `FirearmId` nie są przez to rozdzielane, dopóki da się je dopasować po `DivId`); „Revolver” i „Rewolwer” w jednym rankingu to jedna dywizja. Nazwy w parserze bez zmian. Nadal potrzebne: pliki WinMSS z innych broni niż shotgun, żeby sprawdzić ich `FirearmId` i `DivId` i nazwać je (dziś dopisek „broń N”; `DivId` 1–9 w parserze są niezweryfikowane), oraz decyzja organizatora, czy zmieniać istniejące nazwy (dotknie mapowań).
   - Gdzie: [winmss_results.py](winmss_results.py#L31), [app.py](app.py#L88)
   - Problem: `DivId` 1 i 10 to „Open”, 2 i 11 to „Standard” (pistolet i shotgun się mieszają); parser zwraca „Revolver”, a lista standardowa ma „Rewolwer”.
   - Poprawka: mapować `DivId` razem z rodzajem broni (`FirearmId`), ujednolicić nazwy.
+  - **Zrobione 2026-12-26:** dywizje ustalają szablony importu i wklejone wyniki (P3.25).
 
 - [x] **P0.9 Przenieść liczenie rankingu na serwer** (zalecane przy P0.1, P0.5, P0.6)
   - **Zrobione:** `ranking.py` i `GET /api/rankings/{id}/standings`.
@@ -261,6 +263,11 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
   - **Niezrobione:** to brakujące tłumaczenia, do zaplanowania osobno; opisane w README i MULTILINGUALITY.
 - [x] **P3.24** Z pliku `CLUB.XML` w prawdziwym `.cab` parser odczytuje 0 wierszy. ✅
   - **To nie błąd:** w sprawdzonych plikach `CLUB.XML` zawiera sam schemat, bez żadnego wiersza.
+- [x] **P3.25 Szablony importu i dywizje z wklejonych wyników** (nowa funkcja)
+  - Podgląd przed zapisem, ostrzeżenia bez blokowania importu („Importuj mimo to”).
+  - Szablony `DivId` → dywizja („Strzelba” domyślny, „Pistolet / PCC / Mini Rifle”) z edytorem w panelu.
+  - Przypisanie z pełnych wyników wklejonych jako tekst, także dla zapisanych zawodów.
+  - „PC Optic” = „PCC Optics”, nowa dywizja „PC Iron”. Decyzja: [ADR 005](spec/adr/005-import-templates.md).
 
 ---
 
@@ -271,7 +278,7 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
 | 1 | P1.4 | szybkie, nie wymaga zmian w kodzie |
 | 2 | P0.1, P0.3, P1.1, P1.2, P1.3 | małe, punktowe poprawki |
 | 3 | P0.2, P0.4, P0.9, P0.5, P0.6, P3.8, P3.9 | przebudowa liczenia wyników z testami |
-| 4 | P0.7, P0.8 | wymagają prawdziwego pliku WinMSS i decyzji organizatora |
+| 4 | P0.7, P0.8 | zrobione: decyzja o L1 oraz szablony i wklejone wyniki |
 | 5 | P1.5–P1.12 | utwardzenie |
 | 6 | P2 | niezawodność i Docker |
 | 7 | reszta P3 | porządki |
@@ -280,7 +287,7 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
 
 ## Podsumowanie: co się udało, a co nie
 
-Prace wykonane na gałęzi `fix/plan-poprawki` (bez pusha). Ostatni przebieg: **374 testy przechodzą** (Windows, Python 3.11, z testami w przeglądarce Edge).
+Prace wykonane na gałęzi `fix/plan-poprawki` (bez pusha). Ostatni przebieg: **403 testy przechodzą** (Windows, Python 3.11, z testami w przeglądarce Edge).
 
 ### Zrobione
 
@@ -290,17 +297,16 @@ Prace wykonane na gałęzi `fix/plan-poprawki` (bez pusha). Ostatni przebieg: **
 | Bezpieczeństwo | P1.1–P1.3, P1.5–P1.12 | XSS, sesje, nowe wersje zależności, CSP i SRI |
 | Niezawodność | P2.1–P2.12 | walidacja importu, transakcje i migracje, Docker z gunicornem, start na Windows |
 | Kod i testy | P3.1–P3.6, P3.8–P3.13 | podział na moduły i blueprinty, JS w `static/`, progi pokrycia |
+| Dywizje i poziom | P0.7, P0.8, P3.25 | domyślnie L1, szablony importu, dywizje z wklejonych wyników |
 | Dokumentacja | P3.14–P3.22, P3.24 | README i MULTILINGUALITY w pięciu językach, `spec/`, SECURITY.md |
 
 ### Nie zrobione lub zrobione częściowo
 
 | Punkt | Czego brakuje | Kto / co jest potrzebne |
 |---|---|---|
-| P0.7 | poziom domyślny, gdy nazwa zawodów go nie podaje | decyzja właściciela lub organizatora |
-| P0.8 | nazwy dywizji dla `FirearmId=1` (`DivId` 1, 2, 4, 18, 24, 29, 31, 50) | oficjalne wyniki `tas` lub `liga-legion` |
 | P1.4 | zmiana starego hasła na działających instancjach (zostaje w historii gita) | właściciel |
 | P3.7 | usunięcie obsługi haseł SHA-256 | potwierdzenie, że wszystkie instancje przeszły na PBKDF2 |
-| P3.23 | tłumaczenia panelu i części strony publicznej | osobne zadanie |
+| P3.23 | tłumaczenia panelu (także nowych okien importu) i części strony publicznej | osobne zadanie |
 
 ### Niezweryfikowane
 
@@ -310,6 +316,8 @@ Prace wykonane na gałęzi `fix/plan-poprawki` (bez pusha). Ostatni przebieg: **
 - Migracja prawdziwej starej bazy (sprawdzona na bazach odtworzonych ze schematów z historii gita).
 - Treść PDF po podziale JS na pliki (PDF się generuje, zawartości nie porównywano).
 - Merytoryczna poprawność tłumaczeń dokumentacji (CZ, DE, FR).
+- Wklejanie wyników sprawdzone tylko na trzech stronach w układzie Practiscore; inny układ może wymagać poprawki parsera.
+- Nazwy dla rodzaju broni 2 (`FirearmId=2`) — brak przykładowego pliku.
 
 ### Przed wdrożeniem
 
@@ -317,9 +325,10 @@ Prace wykonane na gałęzi `fix/plan-poprawki` (bez pusha). Ostatni przebieg: **
 2. Ustawić `SECRET_KEY` (w obrazie wymagany); za HTTPS także `SESSION_COOKIE_SECURE=1`.
 3. Po aktualizacji wszyscy logują się ponownie.
 4. Na Linuksie pliki w `./data` przejdą na UID 10001.
-5. Stare mecze z encjami w nazwiskach lub błędnym poziomem poprawić albo zaimportować ponownie; usunąć puste.
-6. Potwierdzić z organizatorem regułę DSQ (zawodnik zostaje w rankingu z pozostałymi wynikami).
-7. Włączyć „Private vulnerability reporting” w ustawieniach repozytorium (opisane w SECURITY.md).
+5. Zawody pistoletowe zaimportowane wcześniej: zakładka **Mapowanie Dywizji** → „Szablon i wklejone wyniki”.
+6. Stare mecze z encjami w nazwiskach lub błędnym poziomem poprawić albo zaimportować ponownie; usunąć puste.
+7. Potwierdzić z organizatorem regułę DSQ (zawodnik zostaje w rankingu z pozostałymi wynikami).
+8. Włączyć „Private vulnerability reporting” w ustawieniach repozytorium (opisane w SECURITY.md).
 
 ### Sprawy spoza planu
 
@@ -332,3 +341,4 @@ Wszystkie importują się bez błędów (13–205 zawodników). Pliki nie są w 
 
 `IcsAlias` (uzupełnienie do P0.5) jest wypełniony w części plików, ale raz numerem, a raz pseudonimem. 36 z 248 nazwisk ma więcej niż jeden alias, więc nie nadaje się na klucz zawodnika. Mógłby najwyżej łączyć starty o identycznym aliasie (w tych plikach 2 przypadki różnej pisowni nazwiska).
 
+Po dodaniu szablonów: po wklejeniu wyników dopasowani są wszyscy zawodnicy w `jsd-final` (82/82), `liga-legion` (64/64) i `tas` (98/98). `DivId 1` rozdziela się na Mini Rifle i Open (liga: 5 i 1, TAS: 5 i 2). Pliki `.cab` strzelbowe z domyślnym szablonem nie dają ostrzeżeń.

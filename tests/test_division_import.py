@@ -267,3 +267,12 @@ def test_migration_adds_templates_and_pc_iron_once(app):
 
     assert [t["name"] for t in db.list_import_templates()] == ["Strzelba", "Pistolet / PCC / Mini Rifle"]
     assert [d["name"] for d in db.get_standard_divisions()].count("PC Iron") == 1
+
+
+def test_ranking_does_not_split_pc_optic_and_pcc_optics():
+    from ranking import _division_labels
+
+    matches = [{"match": {}, "competitors": [{"division": name}]} for name in ("PC Optic", "PCC Optics")]
+    label = _division_labels(matches)
+
+    assert {label(m, m["competitors"][0]) for m in matches} == {"PCC Optics"}
