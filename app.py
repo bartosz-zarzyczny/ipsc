@@ -23,7 +23,7 @@ from flask_limiter.util import get_remote_address
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from winmss_results import (
-    load_data, build_results, rank_competitors, add_percent_of_best
+    load_data, build_results, rank_competitors, add_percent_of_best, CabError
 )
 from ranking import build_standings, max_hf_by_division
 from database import (
@@ -405,6 +405,9 @@ def analyze():
         match_id = save_match(result)
         result["match"]["id"] = match_id
         return jsonify(result)
+    except CabError as exc:
+        app.logger.warning("Odrzucony plik .cab: %s", exc)
+        return _error_response(str(exc), "invalid_cab", 400)
     except Exception as exc:
         app.logger.error("analyze error: %s", exc)
         return jsonify({"error": "Błąd przetwarzania pliku"}), 500
@@ -424,6 +427,9 @@ def analyze_local():
         match_id = save_match(result)
         result["match"]["id"] = match_id
         return jsonify(result)
+    except CabError as exc:
+        app.logger.warning("Odrzucony plik .cab: %s", exc)
+        return _error_response(str(exc), "invalid_cab", 400)
     except Exception as exc:
         app.logger.error("analyze-local error: %s", exc)
         return jsonify({"error": "Błąd przetwarzania pliku"}), 500
@@ -575,6 +581,9 @@ def admin_upload():
         match_id = save_match(result)
         # Przypisz zawody do wybranego rankingu
         add_match_to_ranking(ranking_id, match_id)
+    except CabError as exc:
+        app.logger.warning("Odrzucony plik .cab: %s", exc)
+        return _admin_redirect(f"Nie zaimportowano pliku: {exc}")
     except Exception:
         app.logger.exception("Błąd importu zawodów")
         return _admin_redirect("Nie udało się zaimportować pliku. Szczegóły w logu serwera.")

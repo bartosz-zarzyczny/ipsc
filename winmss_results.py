@@ -20,6 +20,7 @@ import csv
 import subprocess
 import tempfile
 import shutil
+import struct
 import argparse
 from collections import defaultdict
 from typing import Optional
@@ -82,6 +83,20 @@ def parse_winmss_xml(path: str) -> list[dict]:
     return rows
 
 
+# Limity rozpakowywania. Prawdziwy plik z zawodów ma kilkanaście plików XML
+# i poniżej 1 MB po rozpakowaniu, więc zapas jest ponad stukrotny.
+MAX_CAB_FILES = 200
+MAX_UNPACKED_BYTES = 100 * 1024 * 1024
+EXTRACT_TIMEOUT_SECONDS = 120
+
+# Bez tych plików wynik byłby pustym albo bezimiennym meczem
+REQUIRED_FILES = ("THEMATCH.XML", "MEMBER.XML", "ENROLLED.XML", "STAGE.XML", "SCORE.XML")
+
+
+class CabError(RuntimeError):
+    """Plik nie jest poprawnym archiwum WinMSS. Treść można pokazać użytkownikowi."""
+
+
 def _find_expand() -> Optional[str]:
     """
     Systemowe narzędzie `expand` z Windows. Na innych systemach polecenie o tej
@@ -93,32 +108,70 @@ def _find_expand() -> Optional[str]:
     return path if os.path.isfile(path) else None
 
 
+def check_cab(cab_path: str) -> None:
+    """
+    Sprawdza nagłówek i spis plików archiwum, zanim cokolwiek zostanie
+    rozpakowane: sygnaturę MSCF, liczbę plików i ich łączny rozmiar.
+    """
+    broken = CabError("Plik .cab jest uszkodzony")
+    with open(cab_path, "rb") as f:
+        header = f.read(36)
+        if len(header) < 36 or header[:4] != b"MSCF":
+            raise CabError("To nie jest archiwum .cab")
+        first_entry = struct.unpack_from("<I", header, 16)[0]
+        count = struct.unpack_from("<H", header, 28)[0]
+        if count > MAX_CAB_FILES:
+            raise CabError("Archiwum zawiera zbyt wiele plików")
+
+        f.seek(first_entry)
+        total = 0
+        for _ in range(count):
+            entry = f.read(16)
+            if len(entry) < 16:
+                raise broken
+            total += struct.unpack_from("<I", entry)[0]
+            # Nazwa pliku zakończona bajtem zerowym
+            for _ in range(257):
+                char = f.read(1)
+                if char == b"\0":
+                    break
+                if not char:
+                    raise broken
+            else:
+                raise broken
+    if total > MAX_UNPACKED_BYTES:
+        raise CabError("Zawartość archiwum po rozpakowaniu jest zbyt duża")
+
+
+def _run_extractor(command: list) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(
+            command, capture_output=True, text=True, errors="replace",
+            timeout=EXTRACT_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        raise CabError("Rozpakowywanie pliku .cab trwało zbyt długo") from None
+
+
 def extract_cab(cab_path: str, out_dir: str) -> None:
     """Rozpakowuje plik .cab przy użyciu cabextract lub expand (Windows)."""
+    check_cab(cab_path)
+
     cabextract = shutil.which("cabextract")
-    if cabextract:
-        result = subprocess.run(
-            [cabextract, "-d", out_dir, cab_path],
-            capture_output=True, text=True, errors="replace"
-        )
-        if result.returncode != 0:
-            raise RuntimeError(f"cabextract błąd:\n{result.stderr}")
-        return
-
     expand = _find_expand()
-    if expand:
-        result = subprocess.run(
-            [expand, cab_path, "-F:*", out_dir],
-            capture_output=True, text=True, errors="replace"
+    if cabextract:
+        command = [cabextract, "-d", out_dir, cab_path]
+    elif expand:
+        command = [expand, cab_path, "-F:*", out_dir]
+    else:
+        raise RuntimeError(
+            "Nie znaleziono narzędzia do rozpakowywania .cab.\n"
+            "Zainstaluj cabextract (np. apt install cabextract, brew install cabextract)."
         )
-        if result.returncode == 0:
-            return
-        raise RuntimeError(f"expand błąd:\n{result.stdout}{result.stderr}")
 
-    raise RuntimeError(
-        "Nie znaleziono narzędzia do rozpakowywania .cab.\n"
-        "Zainstaluj cabextract (np. apt install cabextract, brew install cabextract)."
-    )
+    result = _run_extractor(command)
+    if result.returncode != 0:
+        raise CabError(f"Nie udało się rozpakować pliku .cab:\n{result.stdout}{result.stderr}")
 
 
 # ---------------------------------------------------------------------------
@@ -133,6 +186,10 @@ def load_data(cab_path: str) -> dict:
 
         # Mapowanie nazw plików (case-insensitive) → ścieżki
         file_map = {f.upper(): os.path.join(tmpdir, f) for f in os.listdir(tmpdir)}
+
+        missing = [name for name in REQUIRED_FILES if name not in file_map]
+        if missing:
+            raise CabError(f"W archiwum brakuje plików WinMSS: {', '.join(missing)}")
 
         def load(name):
             path = file_map.get(name.upper())
@@ -149,6 +206,10 @@ def load_data(cab_path: str) -> dict:
             "clubs":    load("CLUB.XML"),
             "squads":   load("SQUAD.XML"),
         }
+        empty = [name for key, name in (("match", "THEMATCH.XML"), ("enrolled", "ENROLLED.XML"),
+                                        ("stages", "STAGE.XML")) if not data[key]]
+        if empty:
+            raise CabError(f"Pliki bez danych: {', '.join(empty)}")
         return data
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
@@ -665,7 +726,11 @@ def main():
         sys.exit(1)
 
     print(f"Wczytywanie: {cab_path} ...")
-    data = load_data(cab_path)
+    try:
+        data = load_data(cab_path)
+    except CabError as exc:
+        print(f"Błąd: {exc}", file=sys.stderr)
+        sys.exit(1)
 
     match_info, stages, competitors = build_results(data)
     ranked = rank_competitors(competitors)

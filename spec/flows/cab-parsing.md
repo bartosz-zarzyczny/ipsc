@@ -14,6 +14,9 @@ plik .cab
     ▼
 extract_cab(cab_path, out_dir)
     │
+    ├─ check_cab(): sygnatura MSCF, najwyżej 200 plików i 100 MB po rozpakowaniu
+    │   (rozmiary ze spisu plików w nagłówku, przed rozpakowaniem)
+    │
     ├─ Sprawdź dostępność narzędzia:
     │    1. cabextract  (preferowane: cross-platform, brew install cabextract)
     │       └─ cabextract -d <out_dir> <cab_path>
@@ -21,6 +24,7 @@ extract_cab(cab_path, out_dir)
     │       │            nie GNU `expand` z PATH, np. w Git Bash)
     │       └─ expand.exe <cab_path> -F:* <out_dir>
     │    3. Żadne nie znalezione → RuntimeError z instrukcją instalacji
+    │    Proces jest przerywany po 120 s.
     │
     ▼
 Folder tymczasowy tmpdir (tempfile.mkdtemp)
@@ -49,7 +53,9 @@ load_data()
     │    │ SQUAD.XML       │ Grupy (używane tylko do wyświetlania)         │
     │    └─────────────────┴───────────────────────────────────────────────┘
     │
-    ├─ Jeśli plik nie istnieje → zwraca [] (nie rzuca wyjątku)
+    ├─ Wymagane: THEMATCH, MEMBER, ENROLLED, STAGE, SCORE — brak któregoś → CabError;
+    │   THEMATCH, ENROLLED i STAGE muszą zawierać co najmniej jeden wiersz
+    ├─ CLUB i SQUAD są opcjonalne (brak → [])
     │
     └─ Usuwa tmpdir (finally: shutil.rmtree)
     │
@@ -141,8 +147,13 @@ Pola: `Female`, `IsDisq` (w enrolled i scores).
 | Sytuacja | Zachowanie |
 |----------|-----------|
 | Brak narzędzia `cabextract` / `expand` | `RuntimeError` z komunikatem + instrukcją `brew install cabextract` |
-| Plik XML nieobecny w archiwum | `load()` zwraca `[]` — `build_results` traktuje jako pusty |
-| Błąd wypakowania (cabextract returncode ≠ 0) | `RuntimeError` z output stderr |
+| Brak sygnatury `MSCF`, uszkodzony spis plików, przekroczone limity | `CabError`, nic nie jest rozpakowywane |
+| Brak wymaganego pliku XML lub brak wierszy w THEMATCH / ENROLLED / STAGE | `CabError`, mecz nie jest zapisywany |
+| Brak CLUB.XML / SQUAD.XML | `load()` zwraca `[]` |
+| Rozpakowywanie dłuższe niż 120 s | `CabError` |
+| Błąd wypakowania (returncode ≠ 0) | `CabError` z komunikatem narzędzia |
+| `CabError` w API (`/api/analyze*`) | `400`, `code: invalid_cab` |
+| `CabError` w panelu (`/admin/upload`) | przekierowanie z komunikatem (`flash`) |
 | Błąd odczytu XML (encoding) | `errors="replace"` — znak zastępczy `\ufffd`, parsowanie kontynuowane |
 | Zawodnik bez wyników na torze | `stage_scores[i] = None` |
 | ShootTime = 0 | HF = 0.0 (dzielenie przez zero zabezpieczone) |
