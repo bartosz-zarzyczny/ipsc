@@ -92,9 +92,10 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
   - Gdzie: [README.md](README.md#L489) i wersje CZ, DE, ENG, FR (`bartek` / `IP$c2023`)
   - Poprawka: usunąć; na działających instancjach sprawdzić, czy to hasło nadal działa, i je zmienić. Hasło zostaje w historii gita, więc traktować je jako ujawnione.
 
-- [ ] **P1.5 Podatne zależności** ✅ (`pip-audit`)
+- [x] **P1.5 Podatne zależności** ✅ (`pip-audit`)
   - Gdzie: [requirements.txt](requirements.txt) — Flask 2.3.3 i Werkzeug 2.3.7 mają zgłoszone podatności
   - Poprawka: Flask ≥ 3.1.3, Werkzeug ≥ 3.1.9; sprawdzić zgodność Flask-WTF i Flask-Limiter, uruchomić testy. Dodać `pip-audit` do CI.
+  - **Zrobione:** Flask 3.1.3, Werkzeug 3.1.9, pytest 9.0.3, schemathesis 4.36.5 (wersja 3.x wymagała podatnego `starlette`); Flask-WTF i Flask-Limiter bez zmian, testy przechodzą na Pythonie 3.11 i 3.13. `pip-audit` przed: 17 zgłoszeń w produkcji, po: brak. CI uruchamia `pip-audit` i blokuje przy nowym zgłoszeniu.
 
 - [x] **P1.6 `confirm()` psuje się na apostrofie** 🔍
   - **Zrobione:** nazwa zawodów, rankingu i użytkownika idzie przez `data-name`.
@@ -171,16 +172,20 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
 
 ### Docker i uruchamianie
 
-- [ ] **P2.8 Healthcheck używa `curl`, którego nie ma w obrazie** 🔍
+- [x] **P2.8 Healthcheck używa `curl`, którego nie ma w obrazie** 🔍
   - Gdzie: [docker-compose.yml](docker-compose.yml), [Dockerfile](Dockerfile) — doinstalować `curl` albo sprawdzać przez `python -c`.
+  - **Zrobione:** healthcheck przez `python -c` na `/api/matches`. Polecenie sprawdzone testem na działającej aplikacji; w kontenerze jeszcze nie (brak Dockera na tym komputerze) — sprawdzi to smoke test w CI.
 
-- [ ] **P2.9 Serwer deweloperski w produkcji** 🔍
+- [x] **P2.9 Serwer deweloperski w produkcji** 🔍
   - Uruchamiać przez `gunicorn` (przy wielu workerach limiter `memory://` liczy osobno w każdym).
+  - **Zrobione:** `gunicorn` 27.0.1, jeden proces i 4 wątki (limiter liczy wtedy poprawnie), limit czasu 180 s; `FLASK_ENV=production` ustawione w obrazie, więc `SECRET_KEY` jest wymagany także przy `docker run`. Równoległy start procesów nie tworzy już różnych `instance_id`. Gunicorn nie działa na Windows: sprawdzone tylko parsowanie opcji, uruchomienie zweryfikuje smoke test w CI.
 
-- [ ] **P2.10 Kontener działa jako root** 🔍 — dodać `USER` i prawa do `/app/data`.
+- [x] **P2.10 Kontener działa jako root** 🔍 — dodać `USER` i prawa do `/app/data`.
+  - **Zrobione:** użytkownik `ipsc` (UID 10001). `ENTRYPOINT` jako root tylko przejmuje `/app/data` (`chown`), potem uruchamia aplikację jako `ipsc` — dzięki temu działają też katalogi utworzone przez starszy obraz. Na Linuksie właścicielem plików w `./data` na hoście staje się UID 10001. Niesprawdzone w kontenerze (brak Dockera); sprawdzi to smoke test w CI.
 
-- [ ] **P2.11 Montowanie `./WinMSS.cab`** 🔍
+- [x] **P2.11 Montowanie `./WinMSS.cab`** 🔍
   - Gdy pliku brak, Docker tworzy katalog o tej nazwie. Usunąć montowanie albo przenieść je do opcjonalnego pliku override.
+  - **Zrobione:** montowanie usunięte; opcjonalne w `docker-compose.override.example.yml` (brak pliku to błąd, nie pusty katalog). `data/` i `*.cab` wykluczone z kontekstu budowania. Niesprawdzone z Dockerem.
 
 - [x] **P2.12 Start na Windows** ✅
   - `print("✓ …")` wywraca aplikację przy przekierowanym wyjściu (cp1250/cp1252). Użyć `logging` i znaków ASCII lub wymusić UTF-8.
@@ -203,12 +208,17 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
 
 ### Testy i CI
 
-- [ ] **P3.8** Testy `_prepare()`, `extract_cab()`, `load_data()` na małym syntetycznym `.cab`. Pokrycie dziś: `app.py` 50%, parser 44%. ✅
+- [x] **P3.8** Testy `_prepare()`, `extract_cab()`, `load_data()` na małym syntetycznym `.cab`. Pokrycie dziś: `app.py` 50%, parser 44%. ✅
 - [x] **P3.9** Testy logiki rankingu (po P0.9 w Pythonie) — `tests/test_ranking.py`. ✅
-- [ ] **P3.10** Wykluczyć `tests/` z pomiaru pokrycia i ustawić próg dla kodu produkcyjnego ([ci.yml](.github/workflows/ci.yml)). 🔍
-- [ ] **P3.11** Schemathesis ma `|| true` i `continue-on-error` — zdecydować, czy ma blokować. 🔍
-- [ ] **P3.12** Zastąpić przestarzały `jsonschema.RefResolver`. ✅
-- [ ] **P3.13** `flask[testing]` w [requirements-dev.txt](requirements-dev.txt) to nieistniejący dodatek — usunąć. 🔍
+- [x] **P3.10** Wykluczyć `tests/` z pomiaru pokrycia i ustawić próg dla kodu produkcyjnego ([ci.yml](.github/workflows/ci.yml)). 🔍
+- [x] **P3.11** Schemathesis ma `|| true` i `continue-on-error` — zdecydować, czy ma blokować. 🔍
+- [x] **P3.12** Zastąpić przestarzały `jsonschema.RefResolver`. ✅
+- [x] **P3.13** `flask[testing]` w [requirements-dev.txt](requirements-dev.txt) to nieistniejący dodatek — usunąć. 🔍
+  - **Zrobione:** `tests/test_pipeline.py` (rozpakowanie, `_prepare()`, CLI) oraz wcześniejsze testy w `tests/test_p2_fixes.py`; parser ma 96% pokrycia. Ścieżka z `cabextract` uruchomi się dopiero w CI (na tym komputerze testy używają `expand.exe`).
+  - **Zrobione:** `.coveragerc` wyklucza `tests/`, próg 85% (dziś 89,6% na Windows). CI na Linuksie jeszcze nie uruchomione.
+  - **Zrobione:** blokuje CI. Tryb deterministyczny, tylko publiczne endpointy (8 z 38), sprawdzane kody, schematy i błędy 500. Wykryty brak odpowiedzi 400 w `openapi.yaml` uzupełniony; lokalnie przechodzi 394/394. Endpointy administratora nie są fuzzowane (wymagają sesji).
+  - **Zrobione:** biblioteka `referencing` we wspólnym `tests/schema_validation.py`.
+  - **Zrobione:** usunięte.
 
 ### Dokumentacja
 
