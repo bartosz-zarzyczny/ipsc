@@ -76,7 +76,7 @@ def admin_client(app):
     Creates a temporary admin user and logs in so that admin-only endpoints
     can be exercised without manual session manipulation.
     """
-    from database import add_user
+    from database import add_user, get_session_token
 
     uid = add_user("test_admin", "test_password_123")
 
@@ -87,4 +87,5 @@ def admin_client(app):
             sess["admin"] = True
             sess["username"] = "test_admin"
             sess["user_id"] = uid
+            sess["token"] = get_session_token(uid)
         yield c

@@ -43,7 +43,14 @@ losowo przy starcie (`secrets.token_hex(32)`), co unieważnia sesje po restarcie
 Pola sesji po zalogowaniu:
 - `session["admin"] = True` — flaga sprawdzana przez `@admin_required`
 - `session["username"]` — nazwa użytkownika (używana przy zmianie hasła)
-- `session["user_id"]` — id z bazy (używane przy zmianie hasła)
+- `session["user_id"]` — id z bazy
+- `session["token"]` — skrót SHA-256 zapisanego hasha hasła (`get_session_token()`)
+
+`@admin_required` przy każdym żądaniu porównuje `token` z bazą. Usunięcie użytkownika
+i zmiana hasła unieważniają więc jego sesje (poza tą, w której hasło zmieniono).
+Sesje sprzed wprowadzenia tokenu wymagają ponownego logowania. Wylogowanie czyści
+tylko ciasteczko w tej przeglądarce — skopiowane wcześniej ciasteczko działa do
+zmiany hasła albo upływu czasu życia sesji.
 
 ### 3. Ochrona przed brute-force — Flask-Limiter
 
@@ -67,7 +74,7 @@ Wszystkie formularzowe `POST`/`PUT`/`DELETE` wymagają tokenu CSRF. Wyłączane 
 
 1. **`SECRET_KEY` z env** — `os.environ.get("SECRET_KEY", secrets.token_hex(32))`.
    Deployment bez ustawionej zmiennej środowiskowej jest akceptowalny wyłącznie lokalnie.
-2. **Nie przechowywać wrażliwych danych w sesji** poza `admin`, `username`, `user_id`.
+2. **Nie przechowywać wrażliwych danych w sesji** poza `admin`, `username`, `user_id`, `token`.
 3. **Format SHA-256 hex jest deprecated** — usunąć obsługę gdy wszystkie instancje
    produkcyjne przejdą przez co najmniej jedno logowanie po aktualizacji do obecnej wersji.
 4. **`@admin_required` zwraca 401 JSON** dla zapytań AJAX (`is_json` lub

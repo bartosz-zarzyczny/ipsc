@@ -59,6 +59,7 @@ from database import (
     init_standard_divisions_from_json,
     apply_division_mappings,
     is_valid_color,
+    get_session_token,
 )
 
 app = Flask(__name__)
@@ -114,11 +115,22 @@ def _ensure_standard_divisions_exist():
 _ensure_standard_divisions_exist()
 
 
+def _session_is_valid() -> bool:
+    """Sesja jest ważna, dopóki użytkownik istnieje i nie zmienił hasła."""
+    user_id = session.get("user_id")
+    token = session.get("token")
+    if not session.get("admin") or not isinstance(user_id, int) or not isinstance(token, str):
+        return False
+    current = get_session_token(user_id)
+    return current is not None and secrets.compare_digest(current, token)
+
+
 def admin_required(f):
     """Decorator: wymaga zalogowania do panelu admina."""
     @wraps(f)
     def decorated(*args, **kwargs):
-        if not session.get("admin"):
+        if not _session_is_valid():
+            session.clear()
             if request.is_json or request.headers.get("X-Requested-With") == "XMLHttpRequest":
                 return jsonify({"error": "Wymagane zalogowanie"}), 401
             return redirect(url_for("admin_login"))
@@ -428,9 +440,11 @@ def admin_login():
         pwd  = request.form.get("password", "")
         user_id = verify_user(user, pwd)
         if user_id is not None:
+            session.clear()
             session["admin"] = True
             session["username"] = user
             session["user_id"] = user_id
+            session["token"] = get_session_token(user_id)
             return redirect(url_for("admin_panel"))
         return render_template("admin_login.html", error="Nieprawidłowy login lub hasło")
     return render_template("admin_login.html", error=None)
@@ -438,9 +452,7 @@ def admin_login():
 
 @app.route("/admin/logout")
 def admin_logout():
-    session.pop("admin", None)
-    session.pop("username", None)
-    session.pop("user_id", None)
+    session.clear()
     return redirect(url_for("admin_login"))
 
 
@@ -669,6 +681,8 @@ def admin_change_password():
     
     # Update password
     if change_password(user_id, new_pwd):
+        # Bieżąca sesja zostaje, pozostałe tracą ważność
+        session["token"] = get_session_token(user_id)
         return redirect(url_for("admin_panel") + "?tab=users&success=Has%C5%82o+zmienione")
     else:
         app.logger.error("Zmiana hasła nie powiodła się. user_id=%s", user_id)

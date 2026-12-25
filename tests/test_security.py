@@ -71,3 +71,59 @@ def test_non_numeric_division_id_does_not_reach_division_name():
 
     assert competitor["division"] == "Div?"
     assert competitor["category"] == "Cat?"
+
+
+# --- P1.3 -------------------------------------------------------------------
+
+@pytest.fixture()
+def no_login_limit():
+    from app import limiter
+    limiter.reset()
+
+
+def _login(app, username, password):
+    client = app.test_client()
+    r = client.post("/admin/login", data={"username": username, "password": password})
+    assert r.status_code == 302
+    return client
+
+
+def _is_logged_in(client):
+    return client.get("/admin/users").status_code == 200
+
+
+def test_deleted_user_loses_access(app, no_login_limit):
+    db.add_user("pierwszy", "haslo-pierwszego")
+    second = db.add_user("drugi", "haslo-drugiego")
+    client = _login(app, "drugi", "haslo-drugiego")
+    assert _is_logged_in(client)
+
+    db.delete_user(second)
+
+    assert not _is_logged_in(client)
+    assert client.get("/admin").status_code == 302
+    r = client.get("/admin/users", headers={"X-Requested-With": "XMLHttpRequest"})
+    assert r.status_code == 401
+
+
+def test_password_change_ends_other_sessions(app, no_login_limit):
+    db.add_user("zmieniajacy", "stare-haslo-1")
+    mine = _login(app, "zmieniajacy", "stare-haslo-1")
+    other = _login(app, "zmieniajacy", "stare-haslo-1")
+
+    mine.post("/admin/change-password", data={
+        "current_password": "stare-haslo-1",
+        "new_password": "nowe-haslo-2",
+        "confirm_password": "nowe-haslo-2",
+    })
+
+    assert _is_logged_in(mine)
+    assert not _is_logged_in(other)
+
+
+def test_session_without_token_is_rejected(app, client):
+    user_id = db.add_user("bez_tokenu", "haslo-testowe")
+    with client.session_transaction() as sess:
+        sess.update(admin=True, username="bez_tokenu", user_id=user_id)
+
+    assert not _is_logged_in(client)

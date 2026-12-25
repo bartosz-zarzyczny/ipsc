@@ -78,7 +78,8 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
   - Gdzie: [app.py](app.py#L788), `divBadge()` w [templates/index.html](templates/index.html#L2290)
   - Poprawka: przyjmować tylko `#RRGGBB`.
 
-- [ ] **P1.3 Usunięty użytkownik zachowuje dostęp** ✅
+- [x] **P1.3 Usunięty użytkownik zachowuje dostęp** ✅
+  - **Zrobione:** każde żądanie sprawdza użytkownika w bazie; usunięcie konta i zmiana hasła unieważniają sesje. Po wdrożeniu trzeba zalogować się ponownie.
   - Gdzie: [app.py](app.py#L115), `admin_required`
   - Poprawka: przy każdym żądaniu sprawdzać użytkownika w bazie. Zmiana hasła powinna unieważniać pozostałe sesje.
 

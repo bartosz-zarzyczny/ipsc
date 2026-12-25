@@ -4,6 +4,7 @@ SQLite database for persisting match results.
 """
 
 from __future__ import annotations
+import hashlib
 import json
 import os
 import re
@@ -558,7 +559,7 @@ def add_user(username: str, raw_password: str) -> int:
 def verify_user(username: str, raw_password: str) -> int | None:
     """Verify username/password. Supports werkzeug hashes and legacy SHA-256.
     Auto-upgrades legacy hashes to werkzeug PBKDF2 on successful login."""
-    import hashlib, hmac as _hmac
+    import hmac as _hmac
     conn = get_db()
     row = conn.execute(
         "SELECT id, password_hash FROM users WHERE username = ?", (username,)
@@ -585,6 +586,19 @@ def verify_user(username: str, raw_password: str) -> int | None:
         upgrade_conn.close()
         return user_id
     return None
+
+
+def get_session_token(user_id: int) -> str | None:
+    """
+    Znacznik zapisywany w sesji. Zmienia się razem z hasłem, a po usunięciu
+    użytkownika znika — dzięki temu stare sesje przestają działać.
+    """
+    conn = get_db()
+    row = conn.execute("SELECT password_hash FROM users WHERE id = ?", (user_id,)).fetchone()
+    conn.close()
+    if row is None:
+        return None
+    return hashlib.sha256(row["password_hash"].encode()).hexdigest()
 
 
 def list_users() -> list[dict]:
