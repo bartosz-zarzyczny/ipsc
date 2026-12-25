@@ -95,7 +95,18 @@ pokazuje i eksportuje to, co zwróci serwer.
 1. **Łączenie zawodników:** klucz to nazwisko (bez różnic w wielkości liter i odstępach)
    oraz dywizja po mapowaniu. Imiennicy w jednych zawodach to osobne pozycje; między
    zawodami są parowani po kategorii, płci i numerze — to przybliżenie, bo WinMSS
-   nie daje stałego identyfikatora.
+   nie daje stałego identyfikatora. Resztę rozstrzyga administrator (punkt niżej).
+   **Ręczne ustawienia** (tabela `ranking_identities`, osobno dla każdego rankingu;
+   klucz startu to `match_id` + `comp_id`):
+   - starty zaznaczone razem to jedna osoba, także przy innej pisowni nazwiska czy
+     innej dywizji; najwyżej jeden start z danych zawodów;
+   - niezaznaczone starty z tych samych wierszy są zapisywane jako inne osoby
+     (tak rozdziela się imienników z różnych zawodów);
+   - nowy start dołącza do ustawionej osoby tylko przy identycznym kluczu i gdy pasuje
+     dokładnie jedna; inaczej stoi osobno (`needs_review` w panelu). Dopasowań
+     przybliżonych nie ma;
+   - nazwisko i dywizja wiersza to najczęstsze wśród startów (dywizja przy remisie:
+     z ostatniego).
    **Rodzaj broni:** import zapisuje `match.firearm_id` (`FirearmId` z `THEMATCH.XML`).
    Gdy w rankingu ta sama nazwa dywizji występuje dla różnych rodzajów broni, dywizje
    są rozdzielane i dostają dopisek („Open (shotgun)”, „Open (broń N)”). Starty bez

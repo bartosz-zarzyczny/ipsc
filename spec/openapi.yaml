@@ -561,6 +561,154 @@ paths:
         "500":
           $ref: "#/components/responses/ServerError"
 
+  # ── Admin API — łączenie zawodników w rankingu ─────────────────────────────
+
+  /admin/api/rankings/{rankingId}/identities:
+    parameters:
+      - name: rankingId
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+    get:
+      tags: [admin-api]
+      operationId: getRankingIdentities
+      summary: Osoby w rankingu i ich starty
+      description: >
+        Także zawodnicy bez ważnego wyniku (same DSQ). `needs_review` oznacza start,
+        którego nie dało się jednoznacznie przypisać do ręcznie ustawionej osoby.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Osoby posortowane po nazwisku.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [persons]
+                properties:
+                  persons:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, division, group_id, needs_review, entries]
+                      properties:
+                        name:
+                          type: string
+                        division:
+                          type: string
+                        group_id:
+                          type: [integer, "null"]
+                          description: Numer ręcznego ustawienia; null — łączenie automatyczne.
+                        needs_review:
+                          type: boolean
+                        entries:
+                          type: array
+                          items:
+                            type: object
+                            required: [match_id, comp_id, match_name, name, division, category]
+                            properties:
+                              match_id:
+                                type: integer
+                              comp_id:
+                                type: string
+                              match_name:
+                                type: string
+                              name:
+                                type: string
+                              division:
+                                type: string
+                              category:
+                                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      tags: [admin-api]
+      operationId: setRankingIdentity
+      summary: Ustaw wskazane starty jako jedną osobę
+      description: >
+        Zaznaczone starty to jedna osoba i nikt poza nimi: niezaznaczone starty z tych
+        samych wierszy zostają zapisane jako inne osoby. Jeden start wydziela imiennika.
+        Wymaga nagłówka `X-CSRFToken`.
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [entries]
+              properties:
+                entries:
+                  type: array
+                  minItems: 1
+                  description: Najwyżej jeden start z każdych zawodów.
+                  items:
+                    type: object
+                    required: [match_id, comp_id]
+                    properties:
+                      match_id:
+                        type: integer
+                        minimum: 1
+                      comp_id:
+                        type: [integer, string]
+      responses:
+        "200":
+          description: Zapisano.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, group_id]
+                properties:
+                  ok:
+                    type: boolean
+                  group_id:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/api/rankings/{rankingId}/identities/{groupId}:
+    delete:
+      tags: [admin-api]
+      operationId: deleteRankingIdentity
+      summary: Cofnij ręczne ustawienie
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: rankingId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: groupId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Cofnięto.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   # ── Admin API — Competitors ────────────────────────────────────────────────
 
   /admin/api/competitors/{matchId}:

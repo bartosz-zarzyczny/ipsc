@@ -304,6 +304,45 @@
 
         </div>
       </div>
+
+      {% if rankings %}
+      <div class="card shadow-sm mt-4" id="identitiesCard">
+        <div class="card-body">
+          <h6 class="fw-bold mb-3"><i class="bi bi-people"></i> Łączenie i rozdzielanie zawodników</h6>
+          <p class="small text-muted">
+            Zaznacz starty, które należą do <strong>jednej osoby</strong>, i kliknij „Zapisz jako jedną osobę”.
+            Możesz tak połączyć literówkę lub zmienione nazwisko albo wydzielić imiennika: niezaznaczone starty
+            z tego samego wiersza zostaną potraktowane jako ktoś inny.
+          </p>
+          <div class="row g-2 mb-3">
+            <div class="col-md-4">
+              <select id="identityRanking" class="form-select">
+                <option value="">— wybierz ranking —</option>
+                {% for r in rankings %}
+                <option value="{{ r.id }}">{{ r.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-4">
+              <input type="search" id="identityFilter" class="form-control" placeholder="Szukaj po nazwisku">
+            </div>
+            <div class="col-md-4 text-end">
+              <button type="button" class="btn btn-primary" id="identitySave" disabled>
+                <i class="bi bi-person-check"></i> Zapisz jako jedną osobę
+              </button>
+            </div>
+          </div>
+          <div class="table-responsive" style="max-height: 480px; overflow-y: auto">
+            <table class="table table-sm align-middle mb-0">
+              <thead class="table-light">
+                <tr><th>Zawodnik</th><th>Starty</th><th class="text-end">Akcje</th></tr>
+              </thead>
+              <tbody id="identityRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      {% endif %}
     </div>
 
     <div class="tab-pane fade" id="competitors" role="tabpanel" aria-labelledby="competitors-tab">
@@ -820,6 +859,139 @@
     }
   }
   
+  // ========================================================================
+  // Łączenie zawodników w rankingu
+  // ========================================================================
+
+  const identityRanking = document.getElementById('identityRanking');
+  const identityFilter = document.getElementById('identityFilter');
+  const identityRows = document.getElementById('identityRows');
+  const identitySave = document.getElementById('identitySave');
+  let identityPersons = [];
+  let identitySelected = new Map(); // "match_id/comp_id" → start
+
+  function textElement(tag, className, text) {
+    const element = document.createElement(tag);
+    element.className = className;
+    element.textContent = text;
+    return element;
+  }
+
+  async function identityRequest(path, options) {
+    const response = await fetch(`/admin/api/rankings/${identityRanking.value}/identities${path}`, options);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error || response.statusText);
+    }
+    return data;
+  }
+
+  async function loadIdentities() {
+    identitySelected = new Map();
+    identityPersons = [];
+    const rankingId = identityRanking.value;
+    if (rankingId) {
+      try {
+        const data = await identityRequest('');
+        if (rankingId !== identityRanking.value) return;
+        identityPersons = data.persons;
+      } catch (err) {
+        alert(`Błąd: ${err.message}`);
+      }
+    }
+    renderIdentities();
+  }
+
+  function renderIdentities() {
+    const needle = identityFilter.value.trim().toLowerCase();
+    clearElement(identityRows);
+    identitySave.disabled = identitySelected.size === 0;
+
+    identityPersons
+      .filter(p => !needle || [p.name, ...p.entries.map(e => e.name)].some(n => n.toLowerCase().includes(needle)))
+      .forEach(person => {
+        const row = document.createElement('tr');
+
+        const nameCell = document.createElement('td');
+        nameCell.appendChild(textElement('div', 'fw-semibold', person.name));
+        nameCell.appendChild(textElement('div', 'small text-muted', person.division));
+        if (person.group_id !== null) {
+          nameCell.appendChild(textElement('span', 'badge bg-info text-dark', 'ustawione ręcznie'));
+        }
+        if (person.needs_review) {
+          nameCell.appendChild(textElement('span', 'badge bg-warning text-dark', 'do rozstrzygnięcia'));
+        }
+        row.appendChild(nameCell);
+
+        const entriesCell = document.createElement('td');
+        person.entries.forEach(entry => {
+          const key = `${entry.match_id}/${entry.comp_id}`;
+          const label = textElement('label', 'form-check mb-0 small', '');
+          const box = document.createElement('input');
+          box.type = 'checkbox';
+          box.className = 'form-check-input identity-entry';
+          box.checked = identitySelected.has(key);
+          box.addEventListener('change', () => {
+            if (box.checked) {
+              identitySelected.set(key, { match_id: entry.match_id, comp_id: entry.comp_id });
+            } else {
+              identitySelected.delete(key);
+            }
+            identitySave.disabled = identitySelected.size === 0;
+          });
+          label.appendChild(box);
+          const details = [entry.match_name, entry.name, entry.division, entry.category, `nr ${entry.comp_id}`];
+          label.appendChild(textElement('span', 'form-check-label', details.filter(Boolean).join(' · ')));
+          entriesCell.appendChild(label);
+        });
+        row.appendChild(entriesCell);
+
+        const actionsCell = textElement('td', 'text-end', '');
+        if (person.group_id !== null) {
+          actionsCell.appendChild(createActionButton(
+            'btn btn-sm btn-outline-secondary identity-undo', 'bi bi-arrow-counterclockwise', 'Cofnij',
+            () => undoIdentity(person.group_id)
+          ));
+        }
+        row.appendChild(actionsCell);
+        identityRows.appendChild(row);
+      });
+  }
+
+  async function saveIdentity() {
+    identitySave.disabled = true;
+    try {
+      await identityRequest('', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+        body: JSON.stringify({ entries: Array.from(identitySelected.values()) }),
+      });
+    } catch (err) {
+      alert(`Błąd: ${err.message}`);
+      identitySave.disabled = false;
+      return;
+    }
+    await loadIdentities();
+  }
+
+  async function undoIdentity(groupId) {
+    try {
+      await identityRequest(`/${groupId}`, {
+        method: 'DELETE',
+        headers: { 'X-CSRFToken': getCsrfToken() },
+      });
+    } catch (err) {
+      alert(`Błąd: ${err.message}`);
+    }
+    await loadIdentities();
+  }
+
+  if (identityRanking) {
+    identityRanking.addEventListener('change', loadIdentities);
+    identityFilter.addEventListener('input', renderIdentities);
+    identitySave.addEventListener('click', saveIdentity);
+  }
+
   // ========================================================================
   // Divisions Mapping Tab
   // ========================================================================

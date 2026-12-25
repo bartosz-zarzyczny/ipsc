@@ -27,7 +27,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from winmss_results import (
     load_data, build_results, rank_competitors, add_percent_of_best, CabError
 )
-from ranking import build_standings, max_hf_by_division
+from ranking import build_standings, group_persons, max_hf_by_division, plan_identity
 from database import (
     init_db,
     save_match,
@@ -64,6 +64,9 @@ from database import (
     apply_division_mappings,
     is_valid_color,
     get_session_token,
+    get_ranking_identities,
+    save_ranking_identity,
+    delete_ranking_identity,
 )
 
 # Komunikaty startowe (w tym hasło pierwszego użytkownika) idą przez logging na stderr
@@ -559,6 +562,7 @@ def api_get_ranking_standings(ranking_id):
         top_matches_count=ranking.get("top_matches_count") or 0,
         divisions=request.args.getlist("div"),
         category=request.args.get("category", ""),
+        overrides=get_ranking_identities(ranking_id),
     )
     return jsonify({"standings": standings})
 
@@ -920,6 +924,91 @@ def admin_delete_competitor(match_id, comp_id):
         return jsonify({"ok": True, "message": "Zawodnik usunięty"})
     else:
         return jsonify({"error": "Nie znaleziono zawodnika"}), 404
+
+
+# ---------------------------------------------------------------------------
+# Łączenie zawodników w rankingu
+# ---------------------------------------------------------------------------
+
+def _ranking_persons(ranking: dict) -> list[dict]:
+    return group_persons(_load_ranking_matches(ranking), get_ranking_identities(ranking["id"]))
+
+
+@app.route("/admin/api/rankings/<int:ranking_id>/identities", methods=["GET"])
+@admin_required
+def admin_api_get_identities(ranking_id):
+    """Osoby w rankingu wraz ze startami, z których się składają."""
+    ranking = get_ranking(ranking_id)
+    if ranking is None:
+        return _error_response("Nie znaleziono rankingu", "not_found", 404)
+    persons = [
+        {
+            "name": person["name"],
+            "division": person["division"],
+            "group_id": person["group_id"],
+            "needs_review": person["needs_review"],
+            "entries": [
+                {
+                    "match_id": entry["id"][0],
+                    "comp_id": entry["id"][1],
+                    "match_name": entry["match"].get("name", ""),
+                    "name": entry["comp"]["name"],
+                    "division": entry["division"],
+                    "category": entry["comp"].get("category", ""),
+                }
+                for entry in person["entries"]
+            ],
+        }
+        for person in _ranking_persons(ranking)
+    ]
+    persons.sort(key=lambda p: (p["name"].casefold(), p["division"]))
+    return jsonify({"persons": persons})
+
+
+@app.route("/admin/api/rankings/<int:ranking_id>/identities", methods=["POST"])
+@admin_required
+def admin_api_set_identity(ranking_id):
+    """Zaznaczone starty to jedna osoba — i nikt poza nimi."""
+    data = _json_object()
+    entries = data.get("entries")
+    if not isinstance(entries, list) or not entries:
+        raise InputError("Pole entries musi być niepustą listą")
+    selected = []
+    for item in entries:
+        if not isinstance(item, dict):
+            raise InputError("Każdy element entries musi być obiektem")
+        comp_id = item.get("comp_id")
+        if not isinstance(comp_id, (int, str)) or isinstance(comp_id, bool):
+            raise InputError("Pole comp_id musi być liczbą lub tekstem")
+        selected.append((_id_field(item, "match_id"), str(comp_id)))
+    selected = list(dict.fromkeys(selected))
+    if len({match_id for match_id, _ in selected}) != len(selected):
+        raise InputError("Jedna osoba może mieć w rankingu tylko jeden start z danych zawodów")
+
+    ranking = get_ranking(ranking_id)
+    if ranking is None:
+        return _error_response("Nie znaleziono rankingu", "not_found", 404)
+    persons = _ranking_persons(ranking)
+    known = {entry["id"] for person in persons for entry in person["entries"]}
+    if not known.issuperset(selected):
+        raise InputError("Wskazany start nie należy do tego rankingu")
+
+    absorbed, remainders = plan_identity(persons, set(selected))
+    try:
+        group_id = save_ranking_identity(ranking_id, selected, absorbed, remainders)
+    except (RankingNotFoundError, sqlite3.IntegrityError):
+        # Ranking albo zawody usunięte w międzyczasie
+        return _error_response("Ranking lub zawody już nie istnieją", "not_found", 404)
+    return jsonify({"ok": True, "group_id": group_id})
+
+
+@app.route("/admin/api/rankings/<int:ranking_id>/identities/<int:group_id>", methods=["DELETE"])
+@admin_required
+def admin_api_delete_identity(ranking_id, group_id):
+    """Cofa ręczne ustawienie dla grupy."""
+    if delete_ranking_identity(ranking_id, group_id):
+        return jsonify({"ok": True})
+    return _error_response("Nie ma takiego ustawienia", "not_found", 404)
 
 
 # ---------------------------------------------------------------------------

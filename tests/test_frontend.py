@@ -192,3 +192,30 @@ def test_pages_work_under_csp(server, page):
     page.click("#standard-divisions-tab")
     page.wait_for_selector("#standardDivisionsTable button")
     assert page.errors == []
+
+
+# --- P0.5 -------------------------------------------------------------------
+
+def test_admin_can_link_competitors_and_undo(server, page):
+    from app import limiter
+    limiter.reset()
+    first = _save_match([_competitor(1, "Kowalski Jan", "Open")], name=XSS)
+    second = _save_match([_competitor(1, XSS, "Open")], name="Drugie")
+    ranking_id = db.add_ranking("Liga", [first, second])
+    _log_in(page, server)
+    _open(page, f"{server}/admin?tab=rankings")
+
+    page.select_option("#identityRanking", str(ranking_id))
+    page.wait_for_selector("#identityRows tr >> nth=1")
+    for box in page.locator(".identity-entry").all():
+        box.check()
+    page.click("#identitySave")
+    page.wait_for_selector("#identityRows .identity-undo")
+    assert page.locator("#identityRows tr").count() == 1
+    assert len(db.get_ranking_identities(ranking_id)) == 2
+
+    page.click("#identityRows .identity-undo")
+    page.wait_for_selector("#identityRows tr >> nth=1")
+    assert db.get_ranking_identities(ranking_id) == {}
+    assert page.evaluate("window.__xss") is None
+    assert page.errors == []

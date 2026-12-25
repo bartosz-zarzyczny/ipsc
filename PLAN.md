@@ -38,8 +38,8 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
   - Poprawka: dopasowywać atrybuty z uwzględnieniem cudzysłowów i użyć `html.unescape()`. Sprawdzić kodowanie plików z prawdziwego WinMSS (dziś wymuszone UTF-8 z `errors="replace"`).
   - Uwaga: wcześniej zaimportowane mecze trzeba będzie wgrać ponownie.
 
-- [ ] **P0.5 Ranking scala zawodników po „nazwisko + dywizja”** 🔍
-  - **Częściowo:** imiennicy z jednych zawodów są rozdzieleni, różnice w wielkości liter i odstępach nie rozbijają zawodnika. Bez zmian: literówki oraz imiennicy startujący w różnych zawodach (`IcsAlias` w sprawdzonym pliku jest pusty). Potrzebne ręczne łączenie w panelu.
+- [x] **P0.5 Ranking scala zawodników po „nazwisko + dywizja”** 🔍
+  - **Zrobione:** imiennicy z jednych zawodów są rozdzieleni, wielkość liter i odstępy nie mają znaczenia. Literówki, zmienione nazwiska i imienników z różnych zawodów rozstrzyga administrator w zakładce „Ranking” (łączenie i rozdzielanie startów, `/admin/api/rankings/{id}/identities`, migracja schematu 2). Automatycznie nie da się tego zrobić: WinMSS nie daje stałego identyfikatora (`IcsAlias` w sprawdzonym pliku jest pusty), więc imienników trzeba wskazać ręcznie.
   - Gdzie: [templates/index.html](templates/index.html#L1002)
   - Problem: dwie osoby o tym samym nazwisku w jednej dywizji stają się jedną; literówka lub edycja nazwiska w jednym meczu rozbija zawodnika na dwóch.
   - Poprawka: stały identyfikator zawodnika (sprawdzić, czy WinMSS go daje) albo ręczne łączenie w panelu.

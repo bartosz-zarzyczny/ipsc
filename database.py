@@ -94,7 +94,7 @@ def _db(write: bool = False):
 
 # Wersja zapisywana w `PRAGMA user_version`. Bazy sprzed wersjonowania mają 0.
 # Nowa zmiana schematu: podnieść numer i dopisać krok w `init_db()`.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _TABLES = (
     """
@@ -220,6 +220,21 @@ def _migrate_to_v1(conn: sqlite3.Connection) -> None:
             _copy_mappings(conn, source)
 
 
+def _migrate_to_v2(conn: sqlite3.Connection) -> None:
+    """Ręczne łączenie i rozdzielanie zawodników w rankingu."""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS ranking_identities (
+            ranking_id INTEGER NOT NULL,
+            match_id   INTEGER NOT NULL,
+            comp_id    TEXT    NOT NULL,
+            group_id   INTEGER NOT NULL,
+            PRIMARY KEY (ranking_id, match_id, comp_id),
+            FOREIGN KEY (ranking_id) REFERENCES rankings(id) ON DELETE CASCADE,
+            FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE
+        )
+    """)
+
+
 def init_db() -> None:
     """Create tables if they don't exist and migrate older schemas."""
     try:
@@ -232,6 +247,9 @@ def init_db() -> None:
             version = conn.execute("PRAGMA user_version").fetchone()[0]
             if version < 1:
                 _migrate_to_v1(conn)
+            if version < 2:
+                _migrate_to_v2(conn)
+            if version < SCHEMA_VERSION:
                 conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             conn.commit()
         except BaseException:
@@ -565,6 +583,64 @@ def update_match_multiplier(match_id: int, multiplier: float = 1.0) -> bool:
 def update_match_level(match_id: int, level: int = 1) -> bool:
     """Update level for a match."""
     return _update_match_column(match_id, "level", max(0, level))
+
+
+# ---------------------------------------------------------------------------
+# Ręczne łączenie zawodników w rankingu
+# ---------------------------------------------------------------------------
+
+def get_ranking_identities(ranking_id: int) -> dict[tuple[int, str], int]:
+    """(match_id, comp_id) → numer grupy ustawionej przez administratora."""
+    with _db() as conn:
+        rows = conn.execute(
+            "SELECT match_id, comp_id, group_id FROM ranking_identities WHERE ranking_id = ?",
+            (ranking_id,),
+        ).fetchall()
+    return {(row["match_id"], row["comp_id"]): row["group_id"] for row in rows}
+
+
+def save_ranking_identity(ranking_id: int, selected: list[tuple[int, str]],
+                          absorbed: set[int], remainders: list) -> int:
+    """
+    Zapisuje plan z ranking.plan_identity() w jednej transakcji i zwraca numer
+    grupy zaznaczonych startów.
+    """
+    with _db(write=True) as conn:
+        _require_rankings(conn, [ranking_id])
+        next_id = conn.execute(
+            "SELECT COALESCE(MAX(group_id), 0) + 1 FROM ranking_identities WHERE ranking_id = ?",
+            (ranking_id,),
+        ).fetchone()[0]
+        group_id = next_id
+
+        def put(target: int, entries) -> None:
+            conn.executemany(
+                "INSERT OR REPLACE INTO ranking_identities "
+                "(ranking_id, match_id, comp_id, group_id) VALUES (?, ?, ?, ?)",
+                [(ranking_id, match_id, comp_id, target) for match_id, comp_id in entries],
+            )
+
+        # Także starty z zawodów chwilowo wyjętych z rankingu idą z grupą
+        conn.executemany(
+            "UPDATE ranking_identities SET group_id = ? WHERE ranking_id = ? AND group_id = ?",
+            [(group_id, ranking_id, old) for old in absorbed],
+        )
+        put(group_id, selected)
+        for old, entries in remainders:
+            if old is None:
+                next_id += 1
+                old = next_id
+            put(old, entries)
+    return group_id
+
+
+def delete_ranking_identity(ranking_id: int, group_id: int) -> bool:
+    """Cofa ręczne ustawienie — starty z grupy wracają do łączenia automatycznego."""
+    with _db(write=True) as conn:
+        return conn.execute(
+            "DELETE FROM ranking_identities WHERE ranking_id = ? AND group_id = ?",
+            (ranking_id, group_id),
+        ).rowcount > 0
 
 
 # ---------------------------------------------------------------------------

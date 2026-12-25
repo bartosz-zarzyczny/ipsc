@@ -8,6 +8,8 @@ spec/schemas/match.json. Opis reguł: spec/flows/ranking-calculation.md.
 
 from __future__ import annotations
 
+from collections import Counter
+
 # Sumy procentów to liczby zmiennoprzecinkowe — remis porównujemy po zaokrągleniu.
 _TIE_DIGITS = 6
 
@@ -131,55 +133,157 @@ def _keyed_competitors(competitors: list[dict], division_of):
         yield (*base, seen[base]), comp
 
 
-def _merge_competitors(matches: list[dict]) -> list[dict]:
-    """Łączy wyniki tych samych zawodników z kolejnych zawodów."""
-    merged: dict[tuple, dict] = {}
-    label = _division_labels(matches)
-    for match in matches:
-        match_id = match["match"]["id"]
-        multiplier = match["match"].get("multiplier")
-        if multiplier is None:
-            multiplier = 1.0
+def _entry_id(match_id: int, comp: dict) -> tuple[int, str]:
+    """Identyfikator startu: zawodnik w konkretnych zawodach."""
+    return match_id, str(comp.get("comp_id"))
 
+
+def group_persons(matches: list[dict], overrides: dict[tuple, int] | None = None) -> list[dict]:
+    """
+    Dzieli starty z zawodów rankingu na osoby.
+
+    Bez ręcznych ustawień osobę wyznacza klucz (nazwisko, dywizja, numer imiennika).
+    `overrides` to decyzje administratora: (match_id, comp_id) → numer grupy.
+    Starty z jedną grupą to jedna osoba, różne grupy to różne osoby.
+
+    Start bez decyzji (np. z nowo wgranych zawodów) dołącza do grupy tylko przy
+    identycznym kluczu i tylko wtedy, gdy pasuje dokładnie jedna grupa. W innym
+    przypadku zostaje osobno z `needs_review` — nie zgadujemy.
+    """
+    overrides = overrides or {}
+    label = _division_labels(matches)
+
+    entries = []
+    for match in matches:
         def division_of(comp, match=match):
             return label(match, comp)
 
-        best_in_div: dict[str, float] = {}
-        for comp in match["competitors"]:
-            if not comp["is_disq"]:
-                division = division_of(comp)
-                best_in_div[division] = max(
-                    best_in_div.get(division, 0.0), comp["total_points_in_division"]
+        for key, comp in _keyed_competitors(match["competitors"], division_of):
+            entries.append({
+                "order": len(entries),
+                "id": _entry_id(match["match"]["id"], comp),
+                "key": key,
+                "division": key[1],
+                "match": match["match"],
+                "comp": comp,
+            })
+
+    groups: dict[int, list] = {}
+    key_groups: dict[tuple, set] = {}
+    for entry in entries:
+        group = overrides.get(entry["id"])
+        if group is not None:
+            groups.setdefault(group, []).append(entry)
+            key_groups.setdefault(entry["key"], set()).add(group)
+
+    automatic: dict[tuple, list] = {}
+    claims: dict[tuple, list] = {}  # (grupa, match_id) → pasujące starty
+    unsure: list = []
+    for entry in entries:
+        if entry["id"] in overrides:
+            continue
+        matching = key_groups.get(entry["key"])
+        if matching is None:
+            automatic.setdefault(entry["key"], []).append(entry)
+        elif len(matching) == 1:
+            claims.setdefault((next(iter(matching)), entry["id"][0]), []).append(entry)
+        else:
+            unsure.append(entry)
+
+    for (group, match_id), candidates in claims.items():
+        if len(candidates) == 1 and all(e["id"][0] != match_id for e in groups[group]):
+            groups[group].append(candidates[0])
+        else:
+            unsure.extend(candidates)
+
+    persons = [{"group_id": group, "needs_review": False, "entries": found}
+               for group, found in groups.items()]
+    persons += [{"group_id": None, "needs_review": False, "entries": found}
+                for found in automatic.values()]
+    persons += [{"group_id": None, "needs_review": True, "entries": [entry]} for entry in unsure]
+    for person in persons:
+        person["entries"].sort(key=lambda e: e["order"])
+        # Najczęstsza pisownia i dywizja; przy remisie pisownia z pierwszego
+        # startu, a dywizja z ostatniego
+        person["name"] = Counter(e["comp"]["name"] for e in person["entries"]).most_common(1)[0][0]
+        person["division"] = Counter(
+            e["division"] for e in reversed(person["entries"])
+        ).most_common(1)[0][0]
+    persons.sort(key=lambda p: p["entries"][0]["order"])
+    return persons
+
+
+def plan_identity(persons: list[dict], selected: set[tuple]) -> tuple[set, list]:
+    """
+    Plan zapisu decyzji „zaznaczone starty to jedna osoba i nikt poza nimi”.
+
+    Zwraca (grupy_wchłaniane_w_całości, pozostałości), gdzie pozostałość to
+    (dotychczasowa grupa lub None, starty niezaznaczone z rozdzielanej osoby).
+    Pozostałości trzeba zapisać, inaczej identyczne nazwisko złączyłoby je
+    z powrotem z zaznaczonymi.
+    """
+    absorbed, remainders = set(), []
+    for person in persons:
+        ids = [e["id"] for e in person["entries"]]
+        rest = [i for i in ids if i not in selected]
+        if len(rest) == len(ids):
+            continue
+        if rest:
+            remainders.append((person["group_id"], rest))
+        elif person["group_id"] is not None:
+            absorbed.add(person["group_id"])
+    return absorbed, remainders
+
+
+def _merge_competitors(matches: list[dict], overrides: dict[tuple, int] | None = None) -> list[dict]:
+    """Łączy wyniki tych samych zawodników z kolejnych zawodów."""
+    persons = group_persons(matches, overrides)
+
+    best_in_div: dict[tuple, float] = {}
+    for person in persons:
+        for entry in person["entries"]:
+            if not entry["comp"]["is_disq"]:
+                key = (entry["id"][0], entry["division"])
+                best_in_div[key] = max(
+                    best_in_div.get(key, 0.0), entry["comp"]["total_points_in_division"]
                 )
 
-        for key, comp in _keyed_competitors(match["competitors"], division_of):
-            row = merged.setdefault(key, {
-                "comp_id": comp.get("comp_id"),
-                "name": comp["name"],
-                "division": key[1],
-                "category": "",
-                "female": bool(comp.get("female")),
-                "categories": [],
-                "match_results": [],
-            })
+    rows = []
+    for person in persons:
+        first = person["entries"][0]["comp"]
+        row = {
+            "comp_id": first.get("comp_id"),
+            "name": person["name"],
+            "division": person["division"],
+            "category": "",
+            "female": bool(first.get("female")),
+            "categories": [],
+            "match_results": [],
+        }
+        for entry in person["entries"]:
+            comp = entry["comp"]
             category = comp.get("category", "")
             if category:
                 row["category"] = category  # ostatnia znana
                 if category not in row["categories"]:
                     row["categories"].append(category)
 
-            best = best_in_div.get(key[1], 0.0)
+            multiplier = entry["match"].get("multiplier")
+            if multiplier is None:
+                multiplier = 1.0
+            best = best_in_div.get((entry["id"][0], entry["division"]), 0.0)
             is_disq = bool(comp["is_disq"])
             points = 0.0 if is_disq else comp["total_points_in_division"]
             row["match_results"].append({
-                "match_id": match_id,
+                "match_id": entry["id"][0],
                 "category": category,
                 "is_disq": is_disq,
                 "points": points,
                 "multiplier": multiplier,
                 "pct_in_div": points / best * 100 if best > 0 else 0.0,
             })
-    return list(merged.values())
+        rows.append(row)
+    return rows
 
 
 def _sum_best(results: list[dict], top_matches_count: int) -> float:
@@ -205,6 +309,7 @@ def build_standings(
     top_matches_count: int = 0,
     divisions: list[str] | None = None,
     category: str = "",
+    overrides: dict[tuple, int] | None = None,
 ) -> list[dict]:
     """
     Klasyfikacja rankingu.
@@ -215,7 +320,7 @@ def build_standings(
     Filtr kategorii przelicza procenty względem najlepszego w tej kategorii
     (w obrębie wybranych dywizji; bez filtra dywizji — ze wszystkich).
     """
-    rows = _merge_competitors(matches)
+    rows = _merge_competitors(matches, overrides)
     if divisions:
         rows = [r for r in rows if r["division"] in divisions]
     if category:
