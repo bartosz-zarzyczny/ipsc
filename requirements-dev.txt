@@ -1,8 +1,12 @@
 # Zależności deweloperskie / testowe — nie instalować w produkcji
 -r requirements.txt
 
-pytest==8.3.5
-pytest-cov==6.1.0
-jsonschema==4.23.0
-schemathesis==3.39.11
-flask[testing]
+pytest==9.0.3
+pytest-cov==7.1.0
+jsonschema==4.26.0
+referencing==0.37.0
+schemathesis==4.36.5
+# testy w przeglądarce (tests/test_frontend.py); przeglądarka:
+# python -m playwright install chromium   (na Windows wystarcza Edge)
+playwright==1.66.1
+pip-audit==2.10.1

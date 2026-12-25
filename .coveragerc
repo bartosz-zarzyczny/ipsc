@@ -1,0 +1,10 @@
+# Pokrycie mierzone tylko dla kodu produkcyjnego (PLAN.md P3.10)
+[run]
+source = .
+omit =
+    tests/*
+    venv/*
+    .venv/*
+
+[report]
+fail_under = 85
