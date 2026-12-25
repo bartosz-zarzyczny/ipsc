@@ -179,11 +179,9 @@
           <h6 class="fw-bold mb-3"><i class="bi bi-pencil-square"></i> Edytuj ranking</h6>
           <form action="/admin/rankings/{{ editing_ranking.id }}" method="POST">
                       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           {% else %}
           <h6 class="fw-bold mb-3"><i class="bi bi-plus-circle"></i> Dodaj ranking</h6>
           <form action="/admin/rankings" method="POST">
-                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           {% endif %}
             <div class="row g-3">
@@ -393,7 +391,6 @@
           <h6 class="fw-bold mb-3"><i class="bi bi-key"></i> Zmiana hasła</h6>
           <form action="/admin/change-password" method="POST" class="row g-3">
                       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="col-sm-6">
               <label class="form-label small fw-semibold">Aktualne hasło</label>
               <input type="password" name="current_password" class="form-control" required>
@@ -419,7 +416,6 @@
 
           <div class="mb-4">
             <form action="/admin/users" method="POST" class="row g-2 align-items-end">
-                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <div class="col-sm-5">
                 <label class="form-label small fw-semibold">Nowy login</label>
@@ -454,7 +450,6 @@
                     <form action="/admin/users/{{ u.id }}" method="POST" style="display:inline"
                           data-name="{{ u.username }}"
                           onsubmit="return confirm('Usunąć użytkownika „' + this.dataset.name + '”?{% if users|length == 1 %}\n\nUwaga: To ostatni użytkownik!{% endif %}')">
-                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                       <button type="submit" class="btn btn-sm btn-outline-danger" title="Usuń"{% if users|length == 1 %} disabled{% endif %}>
                         <i class="bi bi-trash"></i> Usuń
@@ -1588,7 +1583,6 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <form action="/admin/matches/update" method="POST">
-                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="modal-body">
           <p class="small text-muted">Zawody: <strong id="editMatchName"></strong></p>
