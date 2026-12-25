@@ -127,3 +127,66 @@ def test_session_without_token_is_rejected(app, client):
         sess.update(admin=True, username="bez_tokenu", user_id=user_id)
 
     assert not _is_logged_in(client)
+
+
+# --- P1.7 -------------------------------------------------------------------
+
+def test_session_cookie_flags_and_lifetime(app, no_login_limit):
+    db.add_user("ciastko", "haslo-testowe")
+    r = app.test_client().post("/admin/login", data={"username": "ciastko", "password": "haslo-testowe"})
+
+    cookie = r.headers["Set-Cookie"]
+    assert "HttpOnly" in cookie and "SameSite=Lax" in cookie and "Expires=" in cookie
+    assert "Secure" not in cookie  # domyślnie działa po zwykłym HTTP
+
+
+def test_secure_cookie_is_opt_in():
+    from app import _security_config
+
+    assert _security_config({})["SESSION_COOKIE_SECURE"] is False
+    assert _security_config({"SESSION_COOKIE_SECURE": "1"})["SESSION_COOKIE_SECURE"] is True
+
+
+@pytest.mark.parametrize("environ", [
+    {"FLASK_ENV": "production"},
+    {"FLASK_ENV": "production", "SECRET_KEY": ""},
+])
+def test_production_requires_secret_key(environ):
+    from app import _security_config
+
+    with pytest.raises(RuntimeError, match="SECRET_KEY"):
+        _security_config(environ)
+
+
+def test_local_start_without_secret_key_gets_random_one():
+    from app import _security_config
+
+    assert len(_security_config({"SECRET_KEY": ""})["SECRET_KEY"]) == 64
+
+
+# --- P1.8 -------------------------------------------------------------------
+
+def _try_login(client, forwarded_for):
+    return client.post("/admin/login", data={"username": "x", "password": "y"},
+                       headers={"X-Forwarded-For": forwarded_for}).status_code
+
+
+def test_login_page_views_are_not_limited(client, no_login_limit):
+    assert {client.get("/admin/login").status_code for _ in range(15)} == {200}
+
+
+def test_forwarded_header_is_ignored_without_proxy(client, no_login_limit):
+    codes = [_try_login(client, f"10.0.0.{i}") for i in range(11)]
+
+    assert codes[-1] == 429
+
+
+def test_each_client_behind_proxy_has_own_limit(app, client, monkeypatch, no_login_limit):
+    from app import _behind_proxy
+
+    monkeypatch.setattr(app, "wsgi_app", _behind_proxy(app.wsgi_app, {"TRUSTED_PROXY_COUNT": "1"}))
+
+    codes = [_try_login(client, "10.0.0.1") for _ in range(11)]
+
+    assert codes[-1] == 429
+    assert _try_login(client, "10.0.0.2") == 200

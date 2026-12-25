@@ -13,11 +13,13 @@ import secrets
 import tempfile
 import threading
 import webbrowser
+from datetime import timedelta
 from functools import wraps
 from flask import Flask, render_template, request, jsonify, session, redirect, url_for
 from flask_wtf.csrf import CSRFProtect
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from winmss_results import (
     load_data, build_results, rank_competitors, add_percent_of_best
@@ -62,9 +64,40 @@ from database import (
     get_session_token,
 )
 
+def _security_config(environ) -> dict:
+    """Ustawienia klucza i ciasteczka sesji ze zmiennych środowiskowych."""
+    secret_key = environ.get("SECRET_KEY")
+    if not secret_key:
+        if environ.get("FLASK_ENV") == "production":
+            raise RuntimeError("Ustaw zmienną SECRET_KEY (wymagana przy FLASK_ENV=production)")
+        # Lokalnie: losowy klucz, sesje wygasają po restarcie
+        secret_key = secrets.token_hex(32)
+    return {
+        "SECRET_KEY": secret_key,
+        "SESSION_COOKIE_HTTPONLY": True,
+        "SESSION_COOKIE_SAMESITE": "Lax",
+        # Włączać tylko za HTTPS — po zwykłym HTTP przeglądarka nie odeśle ciasteczka
+        "SESSION_COOKIE_SECURE": environ.get("SESSION_COOKIE_SECURE", "").lower() in ("1", "true", "yes"),
+        "PERMANENT_SESSION_LIFETIME": timedelta(hours=int(environ.get("SESSION_LIFETIME_HOURS") or 12)),
+    }
+
+
+def _behind_proxy(wsgi_app, environ):
+    """
+    Za reverse proxy (TRUSTED_PROXY_COUNT > 0) adres klienta i protokół pochodzą
+    z nagłówków X-Forwarded-*. Bez proxy nagłówki są ignorowane, bo klient może
+    je dowolnie podrobić.
+    """
+    count = int(environ.get("TRUSTED_PROXY_COUNT") or 0)
+    if count <= 0:
+        return wsgi_app
+    return ProxyFix(wsgi_app, x_for=count, x_proto=count)
+
+
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 100 * 1024 * 1024  # 100 MB
-app.secret_key = os.environ.get("SECRET_KEY", secrets.token_hex(32))
+app.config.update(_security_config(os.environ))
+app.wsgi_app = _behind_proxy(app.wsgi_app, os.environ)
 
 csrf = CSRFProtect(app)
 limiter = Limiter(
@@ -433,7 +466,7 @@ def api_get_ranking(ranking_id):
 # ---------------------------------------------------------------------------
 
 @app.route("/admin/login", methods=["GET", "POST"])
-@limiter.limit("10 per minute")
+@limiter.limit("10 per minute", methods=["POST"])
 def admin_login():
     if request.method == "POST":
         user = request.form.get("username", "")
@@ -441,6 +474,7 @@ def admin_login():
         user_id = verify_user(user, pwd)
         if user_id is not None:
             session.clear()
+            session.permanent = True  # wygasa po PERMANENT_SESSION_LIFETIME bezczynności
             session["admin"] = True
             session["username"] = user
             session["user_id"] = user_id

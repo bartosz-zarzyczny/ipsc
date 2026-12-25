@@ -97,10 +97,12 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
   - Problem: nazwa rankingu lub użytkownika z `'` psuje skrypt i usunięcie przechodzi bez pytania.
   - Poprawka: nazwę przekazywać przez atrybut `data-*`.
 
-- [ ] **P1.7 Ciasteczka i sesja** 🔍
+- [x] **P1.7 Ciasteczka i sesja** 🔍
+  - **Zrobione:** `HttpOnly`, `SameSite=Lax`, sesja 12 h (`SESSION_LIFETIME_HOURS`); `Secure` włączane przez `SESSION_COOKIE_SECURE=1`; przy `FLASK_ENV=production` brak `SECRET_KEY` przerywa start.
   - Ustawić `SESSION_COOKIE_SAMESITE`, `SESSION_COOKIE_SECURE` (za HTTPS), czas życia sesji. Przy braku `SECRET_KEY` w produkcji przerywać start ([app.py](app.py#L64)).
 
-- [ ] **P1.8 Limit logowania za reverse proxy** 🔍
+- [x] **P1.8 Limit logowania za reverse proxy** 🔍
+  - **Zrobione:** limit tylko dla `POST`; `ProxyFix` włączany przez `TRUSTED_PROXY_COUNT`.
   - Gdzie: [app.py](app.py#L67), [app.py](app.py#L415)
   - Problem: za proxy wszyscy mają ten sam adres i wspólny limit; limit obejmuje też `GET`.
   - Poprawka: `ProxyFix` (tylko gdy proxy istnieje), `methods=["POST"]`.

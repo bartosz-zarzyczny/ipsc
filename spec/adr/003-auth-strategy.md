@@ -39,6 +39,12 @@ Sesja przechowywana w podpisanym ciasteczku (`itsdangerous` przez Flask). Klucz 
 losowo przy starcie (`secrets.token_hex(32)`), co unieważnia sesje po restarcie.
 
 **W środowisku produkcyjnym `SECRET_KEY` musi być trwały** (zmienna env w Docker Compose).
+Przy `FLASK_ENV=production` aplikacja bez `SECRET_KEY` nie startuje.
+
+Ciasteczko sesji ma `HttpOnly` i `SameSite=Lax`; `Secure` włącza się zmienną
+`SESSION_COOKIE_SECURE=1` (tylko za HTTPS — domyślnie wyłączone, żeby działał dostęp
+po HTTP lokalnie i w sieci LAN). Sesja wygasa po `SESSION_LIFETIME_HOURS` (domyślnie 12)
+bez aktywności.
 
 Pola sesji po zalogowaniu:
 - `session["admin"] = True` — flaga sprawdzana przez `@admin_required`
@@ -55,7 +61,10 @@ zmiany hasła albo upływu czasu życia sesji.
 ### 3. Ochrona przed brute-force — Flask-Limiter
 
 Endpoint `POST /admin/login` ograniczony do **10 prób na minutę per IP** przez
-`@limiter.limit("10 per minute")`. Pozostałe endpointy nie mają domyślnego limitu
+`@limiter.limit("10 per minute", methods=["POST"])` — wyświetlenie formularza nie
+jest liczone. Za reverse proxy trzeba ustawić `TRUSTED_PROXY_COUNT` (liczba proxy);
+wtedy `ProxyFix` bierze adres klienta i protokół z `X-Forwarded-For` / `X-Forwarded-Proto`,
+a proxy musi przekazywać nagłówek `Host`. Bez tej zmiennej nagłówki są ignorowane. Pozostałe endpointy nie mają domyślnego limitu
 (`default_limits=[]`) — można je dodać per-endpoint.
 
 ### 4. CSRF — Flask-WTF CSRFProtect
@@ -72,7 +81,7 @@ Wszystkie formularzowe `POST`/`PUT`/`DELETE` wymagają tokenu CSRF. Wyłączane 
 
 ## Zasady wynikające z tej decyzji
 
-1. **`SECRET_KEY` z env** — `os.environ.get("SECRET_KEY", secrets.token_hex(32))`.
+1. **`SECRET_KEY` z env** — losowy klucz tylko poza `FLASK_ENV=production`.
    Deployment bez ustawionej zmiennej środowiskowej jest akceptowalny wyłącznie lokalnie.
 2. **Nie przechowywać wrażliwych danych w sesji** poza `admin`, `username`, `user_id`, `token`.
 3. **Format SHA-256 hex jest deprecated** — usunąć obsługę gdy wszystkie instancje

@@ -12,6 +12,11 @@ services:
     environment:
       - FLASK_ENV=production
       - SECRET_KEY=${SECRET_KEY:?SECRET_KEY env variable is required}
+      # 1 tylko wtedy, gdy aplikacja jest dostępna wyłącznie przez HTTPS
+      - SESSION_COOKIE_SECURE=${SESSION_COOKIE_SECURE:-0}
+      - SESSION_LIFETIME_HOURS=${SESSION_LIFETIME_HOURS:-12}
+      # Liczba reverse proxy przed aplikacją (0 = brak)
+      - TRUSTED_PROXY_COUNT=${TRUSTED_PROXY_COUNT:-0}
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:5000"]
