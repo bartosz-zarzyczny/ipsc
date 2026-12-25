@@ -1,254 +1,88 @@
-# 🌍 Multilingual Support - Implementation Documentation
+# Multilingual support
 
-## Option 3: Backend + Frontend Hybrid
+Other languages: [Polski](MULTILINGUALITY.md) · [Čeština](MULTILINGUALITY_CZ.md) · [Deutsch](MULTILINGUALITY_DE.md) · [Français](MULTILINGUALITY_FR.md)
 
-The application supports dynamic language switching without page reload. The system combines:
-- **Backend**: Flask-Babel (saves user preference)  
-- **Frontend**: i18next (dynamic translations in browser)
+## How it works
 
----
+Translation happens entirely in the browser. The server only serves static JSON files; there is no i18n library and no endpoint for changing the language. The logic is in `static/js/index.js`.
 
-## 📦 Architecture Diagram
+1. When the page opens, the script reads the `language` cookie (default `pl`).
+2. It fetches `/static/i18n/{lang}.json`.
+3. It replaces the text of every element with a `data-i18n` attribute; texts generated in JavaScript come from `getTrans()`.
+4. When you choose a flag, it stores the cookie (for one year) and **reloads the page**.
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                         USER                               │
-└──────────────────┬──────────────────────────────────────────┘
-                   │ Clicks on flag 🇵🇱 🇬🇧 🇩🇪 🇨🇿 🇫🇷
-                   ▼
-┌─────────────────────────────────────────────────────────────┐
-│                   LANGUAGE SELECTOR                         │
-│  (Fixed in corner, always available)                       │
-└──────────────────┬──────────────────────────────────────────┘
-                   │
-            ┌──────┴──────┐
-            ▼             ▼
-      ┌──────────┐  ┌──────────────────┐
-      │ Backend  │  │ Frontend         │
-      ├──────────┤  ├──────────────────┤
-      │ Save in  │  │ Change           │
-      │ Cookie   │  │ translations     │
-      └──────────┘  │ in i18next       │
-            │       └──────────────────┘
-            │             │
-            └──────┬──────┘
-                   ▼
-         ┌──────────────────┐
-         │ UPDATE UI TEXT   │
-         │ No page reload   │
-         └──────────────────┘
-```
+The `?lang=` URL parameter and the `Accept-Language` header are not supported.
 
----
+## Supported languages
 
-## 🔧 Installation Instructions
+| Code | Language | File |
+|---|---|---|
+| `pl` | Polski (default) | `static/i18n/pl.json` |
+| `en` | English | `static/i18n/en.json` |
+| `de` | Deutsch | `static/i18n/de.json` |
+| `cz` | Čeština | `static/i18n/cz.json` |
+| `fr` | Français | `static/i18n/fr.json` |
 
-### 1. Install dependencies:
-```bash
-pip install -r requirements.txt
-```
+## What is not translated
 
-### 2. (Optional) Prepare new translations:
-```bash
-# Extract texts from templates
-pybabel extract -F babel.cfg -o messages.pot .
+The following stay in Polish whatever language you choose:
 
-# Create file for new language (e.g. ES)
-pybabel init -i messages.pot -d . -l es
+- the admin panel and the login page,
+- server error messages and the output of the CLI script,
+- some hard-coded texts on the public page (for example column headers in CSV files).
 
-# After translation, compile
-pybabel compile -d .
-```
+## Changing a text
 
----
+Keys are nested and written with dots in the code:
 
-## 📂 File Structure
-
-```
-ipsc/
-├── app.py                      # Backend with Flask-Babel
-├── babel.cfg                   # Babel configuration
-├── requirements.txt            # Dependencies (Flask-Babel, Babel)
-├── templates/
-│   └── index.html             # Frontend with i18next
-├── static/
-│   └── i18n/
-│       ├── pl.json            # Polish translations
-│       ├── en.json            # English translations
-│       ├── de.json            # German translations
-│       ├── cz.json            # Czech translations
-│       └── fr.json            # French translations
-```
-
----
-
-## 🌐 How the API Works
-
-### `/api/set-language` (POST)
-Changes language and saves preference in a cookie:
-```javascript
-fetch('/api/set-language', {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ language: 'en' })
-});
-```
-
-**Response:**
-```json
-{ "status": "ok", "language": "en" }
-```
-
-### `/api/translations` (GET)
-Retrieves translations for selected language:
-```javascript
-fetch('/api/translations?lang=en')
-  .then(r => r.json())
-  .then(translations => {
-    console.log(translations.header.title); // "IPSC Results"
-  });
-```
-
----
-
-## 🎨 How to Add New Translations
-
-### 1. Edit JSON files in `static/i18n/`
-
-**pl.json:**
 ```json
 {
-  "menu": {
-    "ranking": "Ranking",
-    "matches": "Competitions"
-  },
-  "messages": {
-    "loading": "Processing file…"
+  "buttons": {
+    "back": "Back"
   }
 }
 ```
 
-### 2. Use the `data-i18n` attribute in HTML templates:
 ```html
-<h1 data-i18n="header.title">IPSC Results</h1>
-<button data-i18n="buttons.pdf">PDF</button>
+<span data-i18n="buttons.back">Wróć</span>
 ```
 
-### 3. JavaScript automatically updates text:
 ```javascript
-updateUIText(); // Built-in function, called on every language change
+const label = getTrans('buttons.back');
 ```
 
----
+`data-i18n` replaces the whole content of an element, so do not put it on an element that contains an icon or other tags — wrap the text alone in a `<span>`. A missing key is shown as its name. Add every new key to all five files.
 
-## 💡 Supported Languages
+## Adding a language
 
-| Flag | Code | Language | Available | Status |
-|------|------|----------|-----------|--------|
-| 🇵🇱 | `pl` | Polski | ✅ Yes | Full |
-| 🇬🇧 | `en` | English | ✅ Yes | Full |
-| 🇩🇪 | `de` | Deutsch | ✅ Yes | Full |
-| 🇨🇿 | `cz` | Čeština | ✅ Yes | Full |
-| 🇫🇷 | `fr` | Français | ✅ Yes | Full |
+Example for Spanish (`es`):
 
----
+1. Copy `static/i18n/en.json` to `static/i18n/es.json` and translate the values (leave the keys).
+2. Add a button in `templates/index.html`, inside the `lang-dropdown` block:
 
-## 🔀 How the Language Selector Works
-
-1. **Position**: Fixed in corner of page (`top: 12px; right: 12px;`)
-2. **Flag**: Shows current language (e.g. 🇵🇱)
-3. **Dropdown**: Click on flag opens panel with all options
-4. **Animation**: Button scales on hover
-
----
-
-## ⚙️ Language Preference Priority
-
-### 1. URL Parameter
-```
-http://localhost:5000/?lang=en
-```
-
-### 2. Cookie (remembered)
-```javascript
-document.cookie = "language=de; max-age=31536000"
-```
-
-### 3. Accept-Language header (from browser)
-```
-Accept-Language: de, pl;q=0.9, en;q=0.8
-```
-
-### 4. Default
-```
-Polish (pl)
-```
-
----
-
-## 🧪 Testing
-
-### Test 1: Change Language
-1. Open application: http://localhost:5000
-2. Click on flag 🇵🇱 in corner
-3. Select 🇬🇧 EN
-4. Page changes to English **without reloading**
-5. Refresh page → language should be preserved
-
-### Test 2: Add New Language
-1. Create `static/i18n/es.json` (Spanish)
-2. Add to `app.py`:
-   ```python
-   SUPPORTED_LANGUAGES = ['pl', 'en', 'de', 'cz', 'fr', 'es']
-   ```
-3. Add button in HTML:
    ```html
-   <button class="lang-option" data-lang="es" onclick="changeLanguage('es')">🇪🇸 ES</button>
+   <button class="lang-option" data-lang="es" data-action="change-lang">🇪🇸 ES</button>
    ```
 
----
+3. In `static/js/index.js` add the `es` flag to both `flags` objects (in `changeLanguage()` and in the `DOMContentLoaded` handler).
 
-## 📊 Performance
+Do not remove the social media section behind the `header.social` key — the [license](LICENSE_EN.md) requires it.
 
-- **Translations**: Loaded in memory (no additional requests)
-- **Cookies**: 1 year expiration
-- **Selector**: Always available (fixed position)
-- **I18next**: ~50KB CDN, fast
-- **Language Change**: Instant (~2ms)
+## Checking
 
----
+```bash
+pip install -r requirements.txt
+python3 app.py
+```
 
-## 🐛 Troubleshooting
+1. Open `http://localhost:5000` and choose a language with the flag in the top right corner.
+2. After the reload check the tabs, filters, tables and PDF export.
+3. Refresh the page — the choice should be remembered.
+
+## Troubleshooting
 
 | Problem | Solution |
-|---------|----------|
-| Text doesn't change | Make sure element has `data-i18n` attribute |
-| 404 on translations | Check if file exists in `static/i18n/` |
-| Cookie not saving | Open dev tools → Application → Cookies |
-| i18next errors in console | Install `pip install -r requirements.txt` |
-
----
-
-## 🚀 Future Improvements
-
-### Possible Enhancements:
-1. ✅ Add more languages (ES, IT, RU, etc.)
-2. ✅ Backend translations (error messages)
-3. ✅ Import/Export translations
-4. ✅ Admin interface for translation management
-5. ✅ RTL support (Arabic, Hebrew)
-
----
-
-## 📝 Summary
-
-**Advantages of this hybrid approach:**
-- ✅ Language change without page reload
-- ✅ User preference is remembered
-- ✅ Easy to add new languages
-- ✅ Separation of translations (JSON vs Backend)
-- ✅ Performance (~50KB total library)
-
-**Backend (Flask-Babel):**
-- Stores preferences in cookie
-- Can be expanded for dynamic texts (API errors)
+|---|---|
+| A key name appears on the page | Add the key to that language file. |
+| A text does not change | Check the `data-i18n` attribute or the use of `getTrans()`. |
+| Translations do not load | Check in the browser console that the JSON exists and is valid. |
