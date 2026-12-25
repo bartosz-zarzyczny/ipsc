@@ -180,3 +180,23 @@ def test_match_name_is_not_placed_inside_inline_script(admin_client):
     handlers = [part.split('"')[0] for part in page.split('onsubmit="')[1:]]
     assert handlers
     assert not any("alert(1)" in handler for handler in handlers)
+
+
+# --- P0.10 -----------------------------------------------------------------
+
+@pytest.mark.parametrize("sent, expected", [
+    ({"category": ""}, ""),
+    ({"category": "Lady"}, "Lady"),
+    ({"category": None}, "Senior"),
+    ({}, "Senior"),
+])
+def test_competitor_edit_can_clear_category(admin_client, sent, expected):
+    match_id = db.save_match(_match(
+        [_competitor("1", "Kowalski Jan", "Open", 5.0, category="Senior")], {"Open": 5.0}
+    ))
+
+    res = admin_client.post(f"/admin/api/competitors/{match_id}",
+                            json={"comp_id": "1", "firstname": "Jan", "lastname": "Kowalski", **sent})
+
+    assert res.status_code == 200
+    assert db.get_match(match_id)["competitors"][0]["category"] == expected

@@ -64,6 +64,11 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
   - **Zrobione:** `ranking.py` i `GET /api/rankings/{id}/standings`.
   - Dziś logika jest tylko w JS i nie ma testów. Po stronie Pythona da się ją testować i udostępnić w API.
 
+- [x] **P0.10 Nie można usunąć kategorii zawodnika** ✅
+  - Gdzie: [app.py](app.py), `admin_update_competitor()`
+  - Problem: pusta kategoria w edycji zawodnika oznaczała „bez zmian”, choć `openapi.yaml` mówi, że brak kategorii.
+  - **Zrobione:** pusty tekst usuwa kategorię; pominięcie pola lub `null` zostawia ją bez zmian.
+
 ---
 
 ## P1 — Bezpieczeństwo

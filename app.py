@@ -898,7 +898,8 @@ def admin_update_competitor(match_id):
         raise InputError("Pole comp_id jest wymagane i musi być liczbą lub tekstem")
     firstname = _text_field(data, "firstname", required=True)
     lastname = _text_field(data, "lastname", required=True)
-    category = _text_field(data, "category") or None  # brak = bez zmian
+    # Brak pola (lub null) — bez zmian; pusty tekst usuwa kategorię
+    category = _text_field(data, "category") if data.get("category") is not None else None
 
     if update_competitor_name(match_id, comp_id, firstname, lastname, category):
         return jsonify({"ok": True, "message": "Zawodnik zaktualizowany"})

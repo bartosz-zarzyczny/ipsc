@@ -628,7 +628,9 @@ paths:
                   minLength: 1
                 category:
                   type: string
-                  description: Pusta wartość oznacza brak kategorii.
+                  description: >
+                    Pusty tekst usuwa kategorię zawodnika; pominięcie pola (lub null)
+                    zostawia ją bez zmian.
       responses:
         "200":
           description: Zawodnik zaktualizowany.
