@@ -1,0 +1,13 @@
+# Opcjonalne: udostępnia lokalny plik WinMSS.cab (endpointy /api/check-local
+# i /api/analyze-local). Skopiuj do docker-compose.override.yml — Docker Compose
+# wczytuje ten plik automatycznie.
+services:
+  ipsc:
+    volumes:
+      - type: bind
+        source: ./WinMSS.cab
+        target: /app/WinMSS.cab
+        read_only: true
+        bind:
+          # brak pliku to błąd, a nie pusty katalog o tej nazwie
+          create_host_path: false

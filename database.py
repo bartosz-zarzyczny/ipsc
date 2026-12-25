@@ -34,19 +34,33 @@ CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
 
 
 def _load_or_create_config() -> dict:
-    """Wczytaj config lub utwórz nowy z unikalnym ID instancji."""
-    if os.path.exists(CONFIG_PATH):
-        with open(CONFIG_PATH, "r") as f:
-            return json.load(f)
-    
-    # Generuj nową konfigurację z unikalnym ID
-    instance_id = str(uuid.uuid4())[:8]  # Pierwsze 8 znaków UUID
-    config = {"instance_id": instance_id, "created_at": datetime.now().isoformat()}
-    
-    with open(CONFIG_PATH, "w") as f:
-        json.dump(config, f, indent=2)
-    
-    return config
+    """
+    Wczytaj config lub utwórz nowy z unikalnym ID instancji.
+
+    Kilka procesów może startować jednocześnie (np. workery gunicorn), a ID
+    wyznacza nazwę bazy, więc wszystkie muszą dostać to samo. Plik powstaje
+    pod nazwą tymczasową i jest podpinany pod docelową tylko, gdy jej nie ma.
+    """
+    if not os.path.exists(CONFIG_PATH):
+        # Generuj nową konfigurację z unikalnym ID
+        instance_id = str(uuid.uuid4())[:8]  # Pierwsze 8 znaków UUID
+        config = {"instance_id": instance_id, "created_at": datetime.now().isoformat()}
+        tmp_path = f"{CONFIG_PATH}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
+        with open(tmp_path, "w") as f:
+            json.dump(config, f, indent=2)
+        try:
+            os.link(tmp_path, CONFIG_PATH)
+        except FileExistsError:
+            pass  # inny proces był pierwszy
+        except OSError:
+            # System plików bez twardych dowiązań
+            os.replace(tmp_path, CONFIG_PATH)
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+
+    with open(CONFIG_PATH, "r") as f:
+        return json.load(f)
 
 
 # Wczytaj konfigurację przy imporcie

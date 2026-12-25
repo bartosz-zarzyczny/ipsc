@@ -135,7 +135,8 @@ jobs:
           docker compose -p ipsc-ci logs
           [ "$status" = "healthy" ]
           curl -sf http://localhost:3000/api/matches
-          [ "$(docker compose -p ipsc-ci exec -T ipsc id -u)" != "0" ]
+          # proces nr 1 (gunicorn) nie działa jako root
+          [ "$(docker compose -p ipsc-ci exec -T ipsc stat -c %u /proc/1)" = "10001" ]
           docker compose -p ipsc-ci exec -T ipsc sh -c 'ls /app/data/*.db'
 
   # ---------------------------------------------------------------------------

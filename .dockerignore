@@ -23,3 +23,7 @@ LICENSE
 .gitattributes
 
 README_SSD.md
+
+# Baza i pliki zawodów zawierają dane osobowe
+data/
+*.cab
