@@ -109,7 +109,7 @@ def _db(write: bool = False):
 
 # Wersja zapisywana w `PRAGMA user_version`. Bazy sprzed wersjonowania mają 0.
 # Nowa zmiana schematu: podnieść numer i dopisać krok w `init_db()`.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _TABLES = (
     """
@@ -250,6 +250,71 @@ def _migrate_to_v2(conn: sqlite3.Connection) -> None:
     """)
 
 
+# Szablony tworzone przy migracji: (nazwa, FirearmId, {DivId: (dywizja, niejednoznaczny)})
+_SEED_TEMPLATES = (
+    ("Strzelba", 3, {
+        "10": ("Open", False), "11": ("Standard", False),
+        "12": ("Standard Manual", False), "13": ("Modified", False),
+    }),
+    ("Pistolet / PCC / Mini Rifle", 1, {
+        # DivId 1 to w zależności od zawodów Open albo Mini Rifle
+        "1": ("Open", True), "2": ("Standard", False), "4": ("Production", False),
+        "18": ("Classic", False), "24": ("Production Optics", False),
+        "29": ("PCC Optics", False), "31": ("PC Iron", False), "50": ("Optics", False),
+    }),
+)
+
+
+def _migrate_to_v3(conn: sqlite3.Connection) -> None:
+    """Szablony importu i zapamiętane nazwy dywizji."""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS import_templates (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            name       TEXT    UNIQUE NOT NULL,
+            firearm_id INTEGER
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS template_divisions (
+            template_id INTEGER NOT NULL,
+            div_id      TEXT    NOT NULL,
+            division    TEXT    NOT NULL,
+            ambiguous   INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (template_id, div_id),
+            FOREIGN KEY (template_id) REFERENCES import_templates(id) ON DELETE CASCADE
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS division_aliases (
+            source   TEXT PRIMARY KEY,
+            division TEXT NOT NULL
+        )
+    """)
+    # Organizatorzy zapisują tę dywizję na dwa sposoby
+    conn.execute("INSERT OR IGNORE INTO division_aliases VALUES ('pc optic', 'PCC Optics')")
+
+    for name, firearm_id, divisions in _SEED_TEMPLATES:
+        cursor = conn.execute(
+            "INSERT OR IGNORE INTO import_templates (name, firearm_id) VALUES (?, ?)",
+            (name, firearm_id),
+        )
+        if not cursor.rowcount:
+            continue
+        conn.executemany(
+            "INSERT INTO template_divisions VALUES (?, ?, ?, ?)",
+            [(cursor.lastrowid, div_id, division, ambiguous)
+             for div_id, (division, ambiguous) in divisions.items()],
+        )
+
+    # Pustą tabelę wypełni w całości DEFAULT_DIVISIONS (patrz app.py)
+    conn.execute("""
+        INSERT INTO standard_divisions (id, name)
+        SELECT MAX(id) + 1, 'PC Iron' FROM standard_divisions
+        HAVING COUNT(*) > 0
+           AND NOT EXISTS (SELECT 1 FROM standard_divisions WHERE name = 'PC Iron')
+    """)
+
+
 def init_db() -> None:
     """Create tables if they don't exist and migrate older schemas."""
     try:
@@ -264,6 +329,8 @@ def init_db() -> None:
                 _migrate_to_v1(conn)
             if version < 2:
                 _migrate_to_v2(conn)
+            if version < 3:
+                _migrate_to_v3(conn)
             if version < SCHEMA_VERSION:
                 conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             conn.commit()
@@ -929,6 +996,142 @@ def get_imported_divisions(match_id: int | None = None) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
+# Szablony importu i nazwy dywizji
+# ---------------------------------------------------------------------------
+
+class TemplateNameError(ValueError):
+    """Nazwa szablonu jest już zajęta."""
+
+
+class TemplateNotFoundError(LookupError):
+    """Nie ma szablonu o podanym id."""
+
+
+def list_import_templates() -> list[dict]:
+    """Szablony importu w kolejności dodania (pierwszy jest domyślny)."""
+    with _db() as conn:
+        templates = [
+            {**dict(row), "divisions": []}
+            for row in conn.execute("SELECT id, name, firearm_id FROM import_templates ORDER BY id")
+        ]
+        by_id = {t["id"]: t for t in templates}
+        rows = conn.execute(
+            "SELECT template_id, div_id, division, ambiguous FROM template_divisions "
+            "ORDER BY CAST(div_id AS INTEGER)"
+        )
+        for row in rows:
+            by_id[row["template_id"]]["divisions"].append({
+                "div_id": row["div_id"],
+                "division": row["division"],
+                "ambiguous": bool(row["ambiguous"]),
+            })
+    return templates
+
+
+def get_import_template(template_id: int) -> dict | None:
+    return next((t for t in list_import_templates() if t["id"] == template_id), None)
+
+
+def _write_entries(conn: sqlite3.Connection, template_id: int, entries: list[dict]) -> None:
+    conn.executemany(
+        "INSERT OR REPLACE INTO template_divisions VALUES (?, ?, ?, ?)",
+        [(template_id, e["div_id"], e["division"], bool(e.get("ambiguous"))) for e in entries],
+    )
+
+
+def save_import_template(name: str, firearm_id: int | None, entries: list[dict],
+                         template_id: int | None = None) -> int:
+    """Tworzy szablon albo (z `template_id`) zastępuje jego nazwę i wszystkie wpisy."""
+    try:
+        with _db(write=True) as conn:
+            if template_id is None:
+                template_id = conn.execute(
+                    "INSERT INTO import_templates (name, firearm_id) VALUES (?, ?)",
+                    (name, firearm_id),
+                ).lastrowid
+            else:
+                updated = conn.execute(
+                    "UPDATE import_templates SET name = ?, firearm_id = ? WHERE id = ?",
+                    (name, firearm_id, template_id),
+                ).rowcount
+                if not updated:
+                    raise TemplateNotFoundError(template_id)
+                conn.execute("DELETE FROM template_divisions WHERE template_id = ?", (template_id,))
+            _write_entries(conn, template_id, entries)
+    except sqlite3.IntegrityError as exc:
+        raise TemplateNameError(name) from exc
+    return template_id
+
+
+def extend_import_template(name: str, firearm_id: int | None, entries: list[dict]) -> None:
+    """
+    „Zapisz jako szablon” z podglądu: nowy szablon albo uzupełnienie istniejącego
+    o tej nazwie (wpisy dla pozostałych DivId zostają).
+    """
+    with _db(write=True) as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO import_templates (name, firearm_id) VALUES (?, ?)",
+            (name, firearm_id),
+        )
+        template_id = conn.execute(
+            "SELECT id FROM import_templates WHERE name = ?", (name,)
+        ).fetchone()["id"]
+        _write_entries(conn, template_id, entries)
+
+
+def delete_import_template(template_id: int) -> bool:
+    with _db(write=True) as conn:
+        return conn.execute(
+            "DELETE FROM import_templates WHERE id = ?", (template_id,)
+        ).rowcount > 0
+
+
+def get_division_aliases() -> dict[str, str]:
+    with _db() as conn:
+        rows = conn.execute("SELECT source, division FROM division_aliases ORDER BY source")
+        return {row["source"]: row["division"] for row in rows}
+
+
+def save_division_aliases(aliases: dict[str, str]) -> None:
+    with _db(write=True) as conn:
+        conn.executemany(
+            "INSERT OR REPLACE INTO division_aliases VALUES (?, ?)", list(aliases.items())
+        )
+
+
+def delete_division_alias(source: str) -> bool:
+    with _db(write=True) as conn:
+        return conn.execute(
+            "DELETE FROM division_aliases WHERE source = ?", (source,)
+        ).rowcount > 0
+
+
+def reassign_divisions(match_id: int, change) -> dict:
+    """
+    Zmienia dywizje w zapisanych zawodach. `change(data)` modyfikuje dane
+    w miejscu i zwraca (liczba zmian, wynik); odczyt i zapis to jedna transakcja.
+
+    Po zmianie ręczne przypisania dywizji tych zawodów są usuwane (kolory
+    zostają) — odnosiły się do poprzednich nazw.
+    """
+    with _db(write=True) as conn:
+        data = _load_match_data(conn, match_id)
+        if data is None:
+            raise MatchNotFoundError(match_id)
+        changes, result = change(data)
+        if changes:
+            _store_match_data(conn, match_id, data)
+            conn.execute(
+                "UPDATE division_mappings SET mapped_division_id = NULL WHERE match_id = ?",
+                (match_id,),
+            )
+            conn.execute(
+                "DELETE FROM division_mappings WHERE match_id = ? AND color IS NULL", (match_id,)
+            )
+    return result
+
+
+# ---------------------------------------------------------------------------
 # Standard Divisions Management
 # ---------------------------------------------------------------------------
 
@@ -1016,7 +1219,6 @@ DEFAULT_DIVISIONS = [
     {"id": 6, "name": "Rewolwer"},
     {"id": 7, "name": "Mini Rifle"},
     {"id": 8, "name": "Optics"},
-    {"id": 9, "name": "PC Optic"},
     {"id": 10, "name": "Production"},
     {"id": 11, "name": "Production Optics"},
     {"id": 12, "name": "Mini Rifle Open"},
@@ -1025,6 +1227,7 @@ DEFAULT_DIVISIONS = [
     {"id": 15, "name": "PCC Standard"},
     {"id": 16, "name": "Karabin Open"},
     {"id": 17, "name": "Karabin Standard"},
+    {"id": 18, "name": "PC Iron"},
 ]
 
 

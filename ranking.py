@@ -17,8 +17,9 @@ _TIE_DIGITS = 6
 _FIREARM_LABELS = {3: "shotgun"}
 
 # Ta sama dywizja pod dwiema nazwami: parser daje "Revolver", lista standardowa
-# ma "Rewolwer". Scalane tylko w rankingu, w którym występują obie.
-_DIVISION_ALIASES = {"Revolver": "Rewolwer"}
+# ma "Rewolwer"; organizatorzy piszą "PC Optic" i "PCC Optics". Scalane tylko
+# w rankingu, w którym występują obie.
+_DIVISION_ALIASES = {"Revolver": "Rewolwer", "PC Optic": "PCC Optics"}
 
 
 # ---------------------------------------------------------------------------

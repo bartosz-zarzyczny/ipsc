@@ -5,6 +5,7 @@ Wspólne elementy tras: CSRF i limit żądań, sesja administratora, walidacja i
 from __future__ import annotations
 
 import secrets
+import json
 from functools import wraps
 
 from flask import request, jsonify, session, redirect, url_for, flash
@@ -12,12 +13,23 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_wtf.csrf import CSRFProtect
 
-from database import get_match_with_multiplier, apply_division_mappings, get_session_token
+from database import (
+    get_match_with_multiplier,
+    apply_division_mappings,
+    get_session_token,
+    get_import_template,
+    get_division_aliases,
+    get_standard_divisions,
+    save_division_aliases,
+    extend_import_template,
+)
+from division_import import MAX_DIVISION_LENGTH, build_plan, new_aliases, template_entries
 
 csrf = CSRFProtect()
 limiter = Limiter(get_remote_address, default_limits=[], storage_uri="memory://")
 
 MIN_PASSWORD_LENGTH = 8
+MAX_TEMPLATE_NAME_LENGTH = 60
 
 
 def _session_is_valid() -> bool:
@@ -92,6 +104,58 @@ def _id_field(data: dict, key: str) -> int:
     if not isinstance(value, int) or isinstance(value, bool) or not 0 < value <= _MAX_ID:
         raise InputError(f"Pole {key} jest wymagane i musi być dodatnią liczbą całkowitą")
     return value
+
+
+def _choices_field(raw: str) -> dict:
+    """Wybory z podglądu importu: {"names": {...}, "div_ids": {...}} jako JSON."""
+    try:
+        choices = json.loads(raw or "{}")
+    except (ValueError, RecursionError):
+        raise InputError("Pole choices musi być poprawnym JSON-em") from None
+    if not isinstance(choices, dict):
+        raise InputError("Pole choices musi być obiektem")
+    result = {}
+    for key in ("names", "div_ids"):
+        values = choices.get(key) or {}
+        if not isinstance(values, dict):
+            raise InputError(f"Pole choices.{key} musi być obiektem")
+        result[key] = {
+            source: _text_field(values, source, required=True)[:MAX_DIVISION_LENGTH]
+            for source in values
+        }
+    return result
+
+
+def _import_plan(data: dict, form) -> dict:
+    """Plan przypisania dywizji z pól formularza: template_id, results, choices."""
+    template = None
+    if form.get("template_id"):
+        template = get_import_template(form.get("template_id", type=int))
+        if template is None:
+            raise InputError("Wybrany szablon nie istnieje")
+    return build_plan(
+        data,
+        template,
+        form.get("results", ""),
+        _choices_field(form.get("choices", "")),
+        get_division_aliases(),
+        [d["name"] for d in get_standard_divisions()],
+    )
+
+
+def _template_name_field(form) -> str:
+    """Nazwa z pola „Zapisz jako szablon”; pusta = nie zapisuj."""
+    name = _text_field(form, "save_template")
+    if len(name) > MAX_TEMPLATE_NAME_LENGTH:
+        raise InputError(f"Nazwa szablonu może mieć najwyżej {MAX_TEMPLATE_NAME_LENGTH} znaków")
+    return name
+
+
+def _remember_choices(plan: dict, template_name: str) -> None:
+    """Po zapisaniu zawodów: zapamiętuje nazwy dywizji i opcjonalnie szablon."""
+    save_division_aliases(new_aliases(plan))
+    if template_name:
+        extend_import_template(template_name, plan["firearm_id"], template_entries(plan))
 
 
 def _admin_redirect(message: str, category: str = "error", tab: str | None = None):

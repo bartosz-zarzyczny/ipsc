@@ -208,6 +208,37 @@ components:
         created_at:
           type: string
 
+    ImportTemplate:
+      type: object
+      required: [name, divisions]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        firearm_id:
+          type: [integer, string, "null"]
+          description: FirearmId z WinMSS (1 pistolet / PCC / mini rifle, 3 strzelba)
+        divisions:
+          type: array
+          items:
+            type: object
+            required: [div_id, division]
+            properties:
+              div_id:
+                type: [integer, string]
+              division:
+                type: string
+              ambiguous:
+                type: boolean
+
+    DivisionAliasSource:
+      type: object
+      required: [source]
+      properties:
+        source:
+          type: string
+
   responses:
     NotFound:
       description: Zasób nie został znaleziony.
@@ -963,6 +994,182 @@ paths:
 
   # ── Admin API — Users ──────────────────────────────────────────────────────
 
+  /admin/api/import/preview:
+    post:
+      tags: [admin]
+      operationId: previewImport
+      summary: Podgląd dywizji z pliku .cab (niczego nie zapisuje)
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                template_id:
+                  type: string
+                results:
+                  type: string
+                choices:
+                  type: string
+      responses:
+        "200":
+          description: 'Plan przypisania: `match`, `divisions`, `names`, `results`, `warnings`'
+        "400":
+          description: Niepoprawny plik lub pole
+        "401":
+          description: Wymagane zalogowanie
+  /admin/api/matches/{matchId}/divisions:
+    post:
+      tags: [admin]
+      operationId: setMatchDivisions
+      summary: Szablon i wklejone wyniki dla zapisanych zawodów
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: matchId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                template_id:
+                  type: string
+                results:
+                  type: string
+                choices:
+                  type: string
+                apply:
+                  type: string
+                  enum: ["", "0", "1"]
+                save_template:
+                  type: string
+                  maxLength: 60
+      responses:
+        "200":
+          description: Plan przypisania i `changed`; z `apply=1` zapisuje i usuwa ręczne przypisania dywizji zawodów
+        "400":
+          description: Niepoprawne pole
+        "401":
+          description: Wymagane zalogowanie
+        "404":
+          description: Nie ma takich zawodów
+  /admin/api/import-templates:
+    get:
+      tags: [admin]
+      operationId: listImportTemplates
+      summary: Szablony importu, zapamiętane nazwy i dywizje standardowe
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: '`templates`, `aliases`, `standard_divisions`'
+        "401":
+          description: Wymagane zalogowanie
+    post:
+      tags: [admin]
+      operationId: addImportTemplate
+      summary: Nowy szablon importu
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportTemplate"
+      responses:
+        "201":
+          description: Utworzono
+        "400":
+          description: Niepoprawne dane
+        "401":
+          description: Wymagane zalogowanie
+        "409":
+          description: Nazwa zajęta
+  /admin/api/import-templates/{templateId}:
+    put:
+      tags: [admin]
+      operationId: updateImportTemplate
+      summary: Zastąp nazwę i wpisy szablonu
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: templateId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportTemplate"
+      responses:
+        "200":
+          description: Zapisano
+        "400":
+          description: Niepoprawne dane
+        "401":
+          description: Wymagane zalogowanie
+        "404":
+          description: Nie ma szablonu
+        "409":
+          description: Nazwa zajęta
+    delete:
+      tags: [admin]
+      operationId: deleteImportTemplate
+      summary: Usuń szablon
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: templateId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Usunięto
+        "401":
+          description: Wymagane zalogowanie
+        "404":
+          description: Nie ma szablonu
+  /admin/api/division-aliases:
+    delete:
+      tags: [admin]
+      operationId: deleteDivisionAlias
+      summary: Usuń zapamiętaną nazwę dywizji
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DivisionAliasSource"
+      responses:
+        "200":
+          description: Usunięto
+        "400":
+          description: Niepoprawne dane
+        "401":
+          description: Wymagane zalogowanie
+        "404":
+          description: Nie ma takiej nazwy
   /admin:
     get:
       tags: [admin-ui]
@@ -1173,10 +1380,26 @@ paths:
                   format: binary
                 ranking_id:
                   type: integer
+                template_id:
+                  type: string
+                  description: Id szablonu importu; pusty lub brak = bez szablonu
+                results:
+                  type: string
+                  description: >
+                    Pełne wyniki wklejone jako tekst (nagłówek z kolumnami `Name` i `Div`,
+                    kolumny rozdzielone tabulatorami). Tekst nie jest zapisywany.
+                choices:
+                  type: string
+                  description: 'JSON `{"names": {nazwa: dywizja}, "div_ids": {DivId: dywizja}}`'
+                save_template:
+                  type: string
+                  maxLength: 60
+                  description: Nazwa szablonu do utworzenia lub uzupełnienia
       responses:
         "302":
           description: >
-            Przekierowanie do panelu admina. Wynik operacji jest przekazywany
+            Przekierowanie do panelu admina. Ostrzeżenia o dywizjach nie blokują importu
+            (komunikat kategorii `warning`). Wynik operacji jest przekazywany
             komunikatem w sesji (flash), nie w adresie URL. Zapis zawodów i przypisanie
             do rankingu to jedna transakcja: nieistniejący ranking lub niepoprawny
             plik oznacza, że nic nie zostało zapisane.

@@ -176,8 +176,8 @@ i rozpakowują je prawdziwym narzędziem; gdy go brakuje, te testy są pomijane.
 
 `match_import.py` zamienia dane w słownik zapisywany w `matches.data_json`:
 
-- poziom zawodów: z nazwy (`LEVEL 2`, `LEVEL II`, `L2`, `L II`), a gdy brak — `MatchLevel + 1`;
+- poziom zawodów: z nazwy (`LEVEL 2`, `LEVEL II`, `L2`, `L II`), a gdy brak — L1 (pole `MatchLevel` jest pomijane);
 - `match.firearm_id` z `FirearmId`, gdy jest liczbą;
 - `max_hf_by_div` dla każdego toru (`ranking.max_hf_by_division()`).
 
-CLI zawsze pokazuje `MatchLevel + 1`.
+CLI zawsze pokazuje L1.

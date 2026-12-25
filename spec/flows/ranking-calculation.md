@@ -80,7 +80,7 @@ prepare_match() — finalna serializacja (match_import.py)
     │    2. "LEVEL III" (rzymski → roman_to_int)
     │    3. "L2" (litera + cyfra, bez kolizji z "LEVEL")
     │    4. "L II"
-    │    5. Fallback: MatchLevel z danych XML + 1 (WinMSS liczy od zera)
+    │    5. Fallback: L1 (pole MatchLevel z pliku jest jednakowe dla L1 i L2)
     │
     └─ Zwróć { match, stages[], competitors[] }
 ```

@@ -741,7 +741,7 @@ def main():
     print("=" * 70)
     match_name = match_info.get("MatchName", "(brak nazwy)")
     match_date = match_info.get("MatchDt", "")[:10]
-    match_lvl  = int(match_info.get("MatchLevel", 0)) + 1
+    match_lvl  = 1
     n_stages   = len(stages)
     n_comps    = len(competitors)
     print(f"  {match_name}")

@@ -39,11 +39,22 @@ from database import (
     update_ranking,
     delete_ranking,
     get_session_token,
+    list_import_templates,
 )
+from division_import import apply_assignment
 from match_import import prepare_match
 from winmss_results import CabError
 
-from routes.common import _admin_redirect, _password_error, admin_required, limiter
+from routes.common import (
+    InputError,
+    _admin_redirect,
+    _import_plan,
+    _password_error,
+    _remember_choices,
+    _template_name_field,
+    admin_required,
+    limiter,
+)
 
 bp = Blueprint("admin", __name__)
 
@@ -92,6 +103,7 @@ def admin_panel():
         legacy_hash_users=list_legacy_hash_users(),
         rankings=rankings,
         editing_ranking=editing_ranking,
+        import_templates=list_import_templates(),
     )
 
 
@@ -114,8 +126,14 @@ def admin_upload():
         f.save(tmp.name)
         tmp.close()
         result = prepare_match(tmp.name)
+        template_name = _template_name_field(request.form)
+        plan = _import_plan(result, request.form)
+        apply_assignment(result, plan["assignment"])
         # Zapis zawodów i przypisanie do rankingu to jedna transakcja
         save_match(result, ranking_id=ranking_id)
+        _remember_choices(plan, template_name)
+    except InputError as exc:
+        return _admin_redirect(f"Nie zaimportowano pliku: {exc}")
     except RankingNotFoundError:
         return _admin_redirect("Wybrany ranking nie istnieje. Zawody nie zostały zaimportowane.")
     except CabError as exc:
@@ -126,7 +144,10 @@ def admin_upload():
         return _admin_redirect("Nie udało się zaimportować pliku. Szczegóły w logu serwera.")
     finally:
         os.unlink(tmp.name)
-    return _admin_redirect("Zawody zaimportowane i przypisane do rankingu", "success")
+    message = "Zawody zaimportowane i przypisane do rankingu"
+    if plan["warnings"]:
+        return _admin_redirect(f"{message}. Uwaga: {' '.join(plan['warnings'])}", "warning")
+    return _admin_redirect(message, "success")
 
 
 def _save_match_form(with_level: bool):

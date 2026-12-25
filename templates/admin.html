@@ -40,7 +40,7 @@
 <div class="container py-4">
 
   {% for category, message in get_flashed_messages(with_categories=true) %}
-  <div class="alert alert-{{ 'success' if category == 'success' else 'danger' }} alert-dismissible fade show" role="alert">
+  <div class="alert alert-{{ category if category in ('success', 'warning') else 'danger' }} alert-dismissible fade show" role="alert">
     <i class="bi bi-{{ 'check-circle' if category == 'success' else 'exclamation-circle' }}"></i> {{ message }}
     <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
   </div>
@@ -92,8 +92,9 @@
       <div class="card shadow-sm mb-4">
         <div class="card-body">
           <h6 class="fw-bold mb-3"><i class="bi bi-cloud-upload"></i> Dodaj zawody</h6>
-          <form action="/admin/upload" method="POST" enctype="multipart/form-data">
+          <form id="uploadForm" action="/admin/upload" method="POST" enctype="multipart/form-data">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="choices" value="">
             <div class="row g-3 align-items-end">
               <div class="col-sm-4">
                 <label class="form-label small fw-semibold">Plik .cab</label>
@@ -109,9 +110,35 @@
                 </select>
               </div>
               <div class="col-sm-4">
+                <label class="form-label small fw-semibold" for="uploadTemplate">Szablon dywizji</label>
+                <select id="uploadTemplate" name="template_id" class="form-select">
+                  {% for t in import_templates %}
+                  <option value="{{ t.id }}">{{ t.name }}</option>
+                  {% endfor %}
+                  <option value="">— bez szablonu —</option>
+                </select>
+              </div>
+              <div class="col-12">
+                <label class="form-label small fw-semibold" for="uploadResults">Wklej wyniki (opcjonalnie)</label>
+                <textarea id="uploadResults" name="results" rows="3" class="form-control font-monospace small"
+                          placeholder="Na stronie z pełnymi wynikami: Ctrl+A, Ctrl+C, a tutaj Ctrl+V"></textarea>
+              </div>
+              <div class="col-sm-4">
                 <button type="submit" class="btn btn-primary w-100" {% if rankings|length == 0 %}disabled{% endif %}>
                   <i class="bi bi-plus-lg"></i> Wgraj plik .cab
                 </button>
+              </div>
+            </div>
+            <div id="uploadPreview" class="border-top mt-3 pt-3 d-none" aria-live="polite">
+              <div id="uploadPlan"></div>
+              <div class="row g-2 align-items-end">
+                <div class="col-sm-8">
+                  <label class="form-label small fw-semibold" for="uploadSaveTemplate">Zapisz jako szablon (opcjonalnie)</label>
+                  <input type="text" id="uploadSaveTemplate" name="save_template" maxlength="60" class="form-control" placeholder="Nazwa szablonu">
+                </div>
+                <div class="col-sm-4">
+                  <button type="button" id="uploadConfirm" class="btn btn-success w-100">Importuj</button>
+                </div>
               </div>
             </div>
           </form>
@@ -534,6 +561,80 @@
           </div>
         </div>
       </div>
+      <div class="card shadow-sm mb-4 d-none" id="matchDivisionsCard">
+        <div class="card-body">
+          <h6 class="fw-bold mb-3"><i class="bi bi-clipboard-data"></i> Szablon i wklejone wyniki dla wybranych zawodów</h6>
+          <p class="text-muted small">Bez ponownego importu pliku. Zapis usuwa ręczne przypisania dywizji tych zawodów (kolory zostają).</p>
+          <form id="matchDivisionsForm">
+            <div class="row g-3">
+              <div class="col-sm-4">
+                <label class="form-label small fw-semibold" for="matchTemplate">Szablon dywizji</label>
+                <select id="matchTemplate" name="template_id" class="form-select">
+                  <option value="">— bez szablonu —</option>
+                  {% for t in import_templates %}
+                  <option value="{{ t.id }}">{{ t.name }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="col-sm-8">
+                <label class="form-label small fw-semibold" for="matchSaveTemplate">Zapisz jako szablon (opcjonalnie)</label>
+                <input type="text" id="matchSaveTemplate" name="save_template" maxlength="60" class="form-control" placeholder="Nazwa szablonu">
+              </div>
+              <div class="col-12">
+                <label class="form-label small fw-semibold" for="matchResults">Wklej wyniki</label>
+                <textarea id="matchResults" name="results" rows="3" class="form-control font-monospace small"
+                          placeholder="Na stronie z pełnymi wynikami: Ctrl+A, Ctrl+C, a tutaj Ctrl+V"></textarea>
+              </div>
+              <div class="col-12"><button type="submit" class="btn btn-outline-primary">Podgląd</button></div>
+            </div>
+          </form>
+          <div id="matchDivisionsPreview" class="border-top mt-3 pt-3 d-none" aria-live="polite">
+            <div id="matchDivisionsPlan"></div>
+            <button type="button" id="matchDivisionsApply" class="btn btn-success">Zapisz dywizje</button>
+          </div>
+          <p id="matchDivisionsStatus" class="small mt-2 mb-0" role="status"></p>
+        </div>
+      </div>
+
+      <div class="card shadow-sm mb-4">
+        <div class="card-body">
+          <h6 class="fw-bold mb-3"><i class="bi bi-card-checklist"></i> Szablony importu</h6>
+          <p class="text-muted small">Szablon tłumaczy numer dywizji z pliku .cab (DivId) na dywizję. „Niejednoznaczny” oznacza, że ten numer bywa różnymi dywizjami.</p>
+          <form id="templateEditor">
+            <div class="row g-2 mb-2">
+              <div class="col-sm-4">
+                <label class="form-label small fw-semibold" for="templatePicker">Szablon</label>
+                <select id="templatePicker" class="form-select"></select>
+              </div>
+              <div class="col-sm-4">
+                <label class="form-label small fw-semibold" for="templateName">Nazwa</label>
+                <input type="text" id="templateName" name="name" maxlength="60" class="form-control" required>
+              </div>
+              <div class="col-sm-4">
+                <label class="form-label small fw-semibold" for="templateFirearm">Rodzaj broni</label>
+                <select id="templateFirearm" name="firearm_id" class="form-select">
+                  <option value="">dowolny</option>
+                  <option value="1">pistolet / PCC / mini rifle</option>
+                  <option value="2">rodzaj 2</option>
+                  <option value="3">strzelba</option>
+                </select>
+              </div>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-sm align-middle small">
+                <thead class="table-light"><tr><th>DivId</th><th>Dywizja</th><th>Niejednoznaczny</th><th></th></tr></thead>
+                <tbody id="templateRows"></tbody>
+              </table>
+            </div>
+            <button type="button" id="templateAddRow" class="btn btn-sm btn-outline-secondary">Dodaj wiersz</button>
+            <button type="submit" class="btn btn-sm btn-primary">Zapisz szablon</button>
+            <button type="button" id="templateDelete" class="btn btn-sm btn-outline-danger">Usuń szablon</button>
+          </form>
+          <p id="templateStatus" class="small mt-2 mb-2" role="status"></p>
+          <h6 class="small fw-bold mt-3">Zapamiętane nazwy dywizji z wyników</h6>
+          <ul id="aliasList" class="list-group list-group-flush small"></ul>
+        </div>
+      </div>
     </div>
 
     <!-- Zakładka: Edytowanie Dywizji Standard -->
@@ -583,6 +684,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
 <script src="{{ url_for('static', filename='js/admin.js') }}"></script>
+<script src="{{ url_for('static', filename='js/import.js') }}"></script>
 
 <!-- Modal edycji rankingów zawodów -->
 <div class="modal fade" id="editMatchModal" tabindex="-1" aria-labelledby="editMatchModalLabel" aria-hidden="true">

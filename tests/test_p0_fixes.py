@@ -129,11 +129,11 @@ def test_equal_totals_share_place(client):
 # --- P0.7 ------------------------------------------------------------------
 
 @pytest.mark.parametrize("name,match_level,expected", [
-    ("Zawody", "1", 2),       # z pliku: MatchLevel liczony od zera
-    ("Zawody", "0", 1),
+    ("Zawody", "1", 1),       # MatchLevel z pliku nic nie mówi: domyślnie L1
+    ("Zawody", "2", 1),
     ("Zawody L3", "0", 3),    # poziom z nazwy ma pierwszeństwo
 ])
-def test_level_fallback_is_zero_based(app, monkeypatch, name, match_level, expected):
+def test_level_without_name_hint_defaults_to_l1(app, monkeypatch, name, match_level, expected):
     import match_import
 
     data = {"match": [{"MatchName": name, "MatchLevel": match_level}],

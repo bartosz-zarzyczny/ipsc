@@ -4,9 +4,11 @@ API JSON panelu administracyjnego (/admin/api/...).
 
 from __future__ import annotations
 
+import os
 import sqlite3
+import tempfile
 
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, current_app, request, jsonify
 
 from database import (
     RankingNotFoundError,
@@ -27,11 +29,27 @@ from database import (
     get_ranking_identities,
     save_ranking_identity,
     delete_ranking_identity,
+    MatchNotFoundError,
+    TemplateNameError,
+    TemplateNotFoundError,
+    reassign_divisions,
+    list_import_templates,
+    save_import_template,
+    delete_import_template,
+    get_division_aliases,
+    delete_division_alias,
 )
+from division_import import MAX_DIVISION_LENGTH, apply_assignment
+from match_import import prepare_match
+from winmss_results import CabError
 from ranking import group_persons, plan_identity
 
 from routes.common import (
+    MAX_TEMPLATE_NAME_LENGTH,
     InputError,
+    _import_plan,
+    _remember_choices,
+    _template_name_field,
     _error_response,
     _id_field,
     _json_object,
@@ -324,3 +342,134 @@ def admin_api_delete_standard_division(division_id):
         return jsonify({"ok": True, "message": f"Dywizja #{division_id} usunięta"})
     return _error_response("Nie udało się usunąć dywizji (być może jest używana w mapowaniach)",
                            "constraint_violation", 400)
+
+
+# ---------------------------------------------------------------------------
+# Import: podgląd, szablony i wyniki wklejone jako tekst
+# ---------------------------------------------------------------------------
+
+def _public_plan(plan: dict) -> dict:
+    return {key: value for key, value in plan.items() if key != "assignment"}
+
+
+@bp.route("/admin/api/import/preview", methods=["POST"])
+@admin_required
+def admin_api_import_preview():
+    """Pokazuje, jakie dywizje powstaną z pliku .cab. Niczego nie zapisuje."""
+    f = request.files.get("file")
+    if not f or not f.filename or not f.filename.lower().endswith(".cab"):
+        return _error_response("Wybierz plik .cab", "invalid_input", 400)
+
+    tmp = tempfile.NamedTemporaryFile(suffix=".cab", delete=False)
+    try:
+        f.save(tmp.name)
+        tmp.close()
+        result = prepare_match(tmp.name)
+        plan = _import_plan(result, request.form)
+    except InputError:
+        raise
+    except CabError as exc:
+        return _error_response(f"Nie można odczytać pliku: {exc}", "invalid_file", 400)
+    except Exception:
+        current_app.logger.exception("Błąd podglądu importu")
+        return _error_response("Nie udało się odczytać pliku. Szczegóły w logu serwera.",
+                               "invalid_file", 400)
+    finally:
+        os.unlink(tmp.name)
+    return jsonify({"match": result["match"], **_public_plan(plan)})
+
+
+@bp.route("/admin/api/matches/<int:match_id>/divisions", methods=["POST"])
+@admin_required
+def admin_api_match_divisions(match_id):
+    """Szablon i wklejone wyniki dla zapisanych zawodów: podgląd albo zapis (apply=1)."""
+    apply = request.form.get("apply") == "1"
+    template_name = _template_name_field(request.form)
+
+    def change(data):
+        plan = _import_plan(data, request.form)
+        changes = apply_assignment(data, plan["assignment"]) if apply else 0
+        return changes, (plan, changes)
+
+    if apply:
+        try:
+            plan, changes = reassign_divisions(match_id, change)
+        except MatchNotFoundError:
+            return _error_response("Nie znaleziono zawodów", "not_found", 404)
+        _remember_choices(plan, template_name)
+    else:
+        data = get_match(match_id)
+        if data is None:
+            return _error_response("Nie znaleziono zawodów", "not_found", 404)
+        plan, changes = change(data)[1]
+    return jsonify({"match": get_match(match_id)["match"], "changed": changes, **_public_plan(plan)})
+
+
+def _template_fields(data: dict) -> tuple[str, int | None, list[dict]]:
+    name = _text_field(data, "name", required=True)
+    if len(name) > MAX_TEMPLATE_NAME_LENGTH:
+        raise InputError(f"Nazwa szablonu może mieć najwyżej {MAX_TEMPLATE_NAME_LENGTH} znaków")
+    firearm_id = None if data.get("firearm_id") in (None, "") else _id_field(data, "firearm_id")
+    rows = data.get("divisions")
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise InputError("Pole divisions musi być listą obiektów")
+    entries = [
+        {
+            "div_id": str(_id_field(row, "div_id")),
+            "division": _text_field(row, "division", required=True)[:MAX_DIVISION_LENGTH],
+            "ambiguous": row.get("ambiguous") is True,
+        }
+        for row in rows
+    ]
+    if len({e["div_id"] for e in entries}) != len(entries):
+        raise InputError("Każdy DivId może wystąpić w szablonie tylko raz")
+    return name, firearm_id, entries
+
+
+@bp.route("/admin/api/import-templates", methods=["GET"])
+@admin_required
+def admin_api_get_templates():
+    return jsonify({
+        "templates": list_import_templates(),
+        "aliases": get_division_aliases(),
+        "standard_divisions": get_standard_divisions(),
+    })
+
+
+@bp.route("/admin/api/import-templates", methods=["POST"])
+@admin_required
+def admin_api_add_template():
+    try:
+        template_id = save_import_template(*_template_fields(_json_object()))
+    except TemplateNameError:
+        return _error_response("Szablon o tej nazwie już istnieje", "duplicate", 409)
+    return jsonify({"ok": True, "id": template_id}), 201
+
+
+@bp.route("/admin/api/import-templates/<int:template_id>", methods=["PUT"])
+@admin_required
+def admin_api_update_template(template_id):
+    try:
+        save_import_template(*_template_fields(_json_object()), template_id=template_id)
+    except TemplateNameError:
+        return _error_response("Szablon o tej nazwie już istnieje", "duplicate", 409)
+    except TemplateNotFoundError:
+        return _error_response("Nie ma takiego szablonu", "not_found", 404)
+    return jsonify({"ok": True, "id": template_id})
+
+
+@bp.route("/admin/api/import-templates/<int:template_id>", methods=["DELETE"])
+@admin_required
+def admin_api_delete_template(template_id):
+    if delete_import_template(template_id):
+        return jsonify({"ok": True})
+    return _error_response("Nie ma takiego szablonu", "not_found", 404)
+
+
+@bp.route("/admin/api/division-aliases", methods=["DELETE"])
+@admin_required
+def admin_api_delete_alias():
+    source = _text_field(_json_object(), "source", required=True)
+    if delete_division_alias(source):
+        return jsonify({"ok": True})
+    return _error_response("Nie ma takiej zapamiętanej nazwy", "not_found", 404)

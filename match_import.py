@@ -68,10 +68,10 @@ def prepare_match(cab_path: str) -> dict:
             if roman_level:
                 level = roman_level
     
-    # 5. Jeśli nie znalazł w nazwie, użyj wartości z danych
+    # 5. Bez poziomu w nazwie przyjmujemy L1. Pole MatchLevel z pliku ma tę samą
+    # wartość w zawodach L1 i L2, więc niczego nie mówi.
     if not level:
-        # MatchLevel w WinMSS liczony jest od zera (0 = L1)
-        level = int(match_info.get("MatchLevel", 0)) + 1
+        level = 1
     
     match_meta = {
         "name":  match_name if match_name else "(brak nazwy)",

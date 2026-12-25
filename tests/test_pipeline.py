@@ -94,7 +94,7 @@ def test_prepare_computes_places_percentages_and_stage_leaders(tmp_path):
 
     result = prepare_match(_cab(tmp_path))
 
-    assert result["match"] == {"name": "Puchar testowy", "date": "2026-03-05", "level": 2}
+    assert result["match"] == {"name": "Puchar testowy", "date": "2026-03-05", "level": 1}
     assert [s["name"] for s in result["stages"]] == ["Pierwszy", "Drugi"]
     competitors = result["competitors"]
     assert [c["lastname"] for c in competitors] == ["Alfa", "Bravo", "Celny", "Delta"]
@@ -115,9 +115,9 @@ def test_prepare_computes_places_percentages_and_stage_leaders(tmp_path):
     ("Zawody LEVEL IV", 4),
     ("Zawody L2", 2),
     ("Zawody L III", 3),
-    ("Zawody", 5),
+    ("Zawody", 1),
 ])
-def test_prepare_reads_level_from_name_before_the_field(tmp_path, name, expected):
+def test_prepare_reads_level_from_name_and_ignores_the_field(tmp_path, name, expected):
     from match_import import prepare_match
 
     result = prepare_match(_cab(tmp_path, _files(match_name=name, match_level="4")))
