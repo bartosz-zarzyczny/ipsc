@@ -126,6 +126,19 @@ Das Panel ist auf Polnisch; der polnische Tab-Name steht zuerst.
 | **Mapowanie Dywizji** (Divisions-Zuordnung) | Für einen Wettkampf Divisionen aus der Datei den Standarddivisionen zuordnen, eine Farbe `#RRGGBB` setzen, Zuordnungen aus einem anderen Wettkampf kopieren. |
 | **Edytowanie Dywizji** (Divisionen bearbeiten) | Standarddivisionen anlegen, ändern und löschen (in Zuordnungen verwendete nicht). |
 
+### Divisionen beim Import
+
+Eine `.cab`-Datei enthält nur eine Divisionsnummer (`DivId`), und bei Pistolen-, PCC- und Mini-Rifle-Wettkämpfen kann dieselbe Nummer für verschiedene Divisionen stehen. Nach **Wgraj plik .cab** (hochladen) zeigt das Panel eine Vorschau; gespeichert wird erst mit **Importuj**.
+
+- **Szablon dywizji** (Divisionsvorlage) übersetzt `DivId` in eine Division. Standard ist „Strzelba“ (Flinte), die zweite ist „Pistolet / PCC / Mini Rifle“.
+- **Wklej wyniki** (Ergebnisse einfügen, optional): auf der Seite mit den vollständigen Ergebnissen Strg+A, Strg+C, dann Strg+V im Feld. Jeder Teilnehmer erhält die Division nach Vor- und Nachnamen (Namensvetter unterscheidet die Zeit). Nötig ist eine Kopfzeile mit den Spalten `Name` und `Div`. Der Text wird nicht gespeichert.
+- Vorrang: Ergebnisse → Wahl in der Vorschau → Vorlage → Standardname.
+- Warnungen (andere Waffenart, `DivId` fehlt in der Vorlage) blockieren den Import nicht — die Schaltfläche heißt dann **Importuj mimo to** (trotzdem importieren).
+- **Zapisz jako szablon** (als Vorlage speichern) legt aus der aktuellen Zuordnung eine Vorlage an oder ergänzt die gleichnamige.
+- „PC Optic“ bedeutet „PCC Optics“. Mini-Rifle-Varianten werden zu „Mini Rifle“ zusammengefasst, wenn im Wettkampf nur eine davon vorkommt. Eine eigene Namenswahl wird gemerkt.
+- Bereits importierte Wettkämpfe: **Mapowanie Dywizji** → Wettkampf wählen → „Szablon i wklejone wyniki“. Speichern entfernt die manuellen Divisionszuordnungen dieses Wettkampfs (Farben bleiben).
+- Vorlagen werden im selben Tab in der Karte „Szablony importu“ bearbeitet.
+
 ### Teilnehmer zusammenführen und trennen
 
 WinMSS liefert keine dauerhafte Teilnehmerkennung, daher verbindet die Rangliste Starts nach Name und Division. Korrekturen nehmen Sie im Tab **Ranking** im Abschnitt „Łączenie i rozdzielanie zawodników“ (Zusammenführen und Trennen) vor:
@@ -149,7 +162,7 @@ Details (auf Polnisch): [spec/flows/ranking-calculation.md](spec/flows/ranking-c
 
 Das Archiv muss `THEMATCH.XML`, `MEMBER.XML`, `ENROLLED.XML`, `STAGE.XML`, `SCORE.XML` enthalten. Optional: `CLUB.XML`, `SQUAD.XML`. Andere Dateien werden ignoriert. Limits: 100 MB hochgeladene Datei, 200 Dateien und 100 MB nach dem Entpacken, 120 s für das Entpacken. Details (auf Polnisch): [spec/flows/cab-parsing.md](spec/flows/cab-parsing.md).
 
-Das Level des Wettkampfs wird aus dem Namen gelesen (z. B. „Level 2“, „L3“); steht es dort nicht, aus dem Feld `MatchLevel` (+1).
+Das Level des Wettkampfs wird aus dem Namen gelesen (z. B. „Level 2“, „L3“); steht es dort nicht, wird L1 angenommen.
 
 ### Divisionen (`DivId`)
 
@@ -179,7 +192,7 @@ python3 winmss_results.py --stage-detail             # Rangfolge je Station
 python3 winmss_results.py --csv ergebnisse.csv       # CSV-Export
 ```
 
-Die CLI verwendet weder die Datenbank noch die Zuordnungen und liest das Level nicht aus dem Namen (sie nutzt `MatchLevel` + 1).
+Die CLI verwendet weder die Datenbank noch die Zuordnungen und liest das Level nicht aus dem Namen (sie zeigt immer L1).
 
 ## API
 
@@ -206,6 +219,11 @@ Erfordern eine Administratorsitzung (ändernde Anfragen zusätzlich ein CSRF-Tok
 | `POST /admin/api/divisions-mapping/copy` | Zuordnungen kopieren |
 | `GET`, `POST /admin/api/standard-divisions` | Standarddivisionen |
 | `PUT`, `DELETE /admin/api/standard-divisions/{id}` | Division ändern und löschen |
+| `POST /admin/api/import/preview` | Importvorschau (speichert nichts) |
+| `POST /admin/api/matches/{id}/divisions` | Vorlage und eingefügte Ergebnisse für gespeicherten Wettkampf |
+| `GET`, `POST /admin/api/import-templates` | Importvorlagen |
+| `PUT`, `DELETE /admin/api/import-templates/{id}` | Vorlage ändern und löschen |
+| `DELETE /admin/api/division-aliases` | Gemerkten Divisionsnamen löschen |
 
 Die Formulare des Panels (`/admin/...`) und die vollständigen Verträge beschreibt [spec/openapi.yaml](spec/openapi.yaml). JSON-Fehler haben die Form `{"error": "…", "code": "…"}`.
 
@@ -227,8 +245,10 @@ Sichern Sie das gesamte Datenverzeichnis bei gestoppter Anwendung (im WAL-Modus 
 | `ranking_identities` | Manuelles Zusammenführen: Schlüssel (`ranking_id`, `match_id`, `comp_id`), `group_id` |
 | `standard_divisions` | Standarddivisionen |
 | `division_mappings` | Schlüssel (`match_id`, `source_division`), `mapped_division_id`, `color` |
+| `import_templates`, `template_divisions` | Importvorlagen (`DivId` → Division) |
+| `division_aliases` | Aus eingefügten Ergebnissen gemerkte Divisionsnamen |
 
-Die Schemaversion (derzeit 2) steht in `PRAGMA user_version`; Migrationen laufen beim Start automatisch. Eine neue Datenbank erhält diese Divisionen: Modified, Open, Standard, Standard Manual, Classic, Rewolwer, Mini Rifle, Optics, PC Optic, Production, Production Optics, Mini Rifle Open, Mini Rifle Standard, PCC Optics, PCC Standard, Karabin Open, Karabin Standard.
+Die Schemaversion (derzeit 3) steht in `PRAGMA user_version`; Migrationen laufen beim Start automatisch. Eine neue Datenbank erhält diese Divisionen: Modified, Open, Standard, Standard Manual, Classic, Rewolwer, Mini Rifle, Optics, Production, Production Optics, Mini Rifle Open, Mini Rifle Standard, PCC Optics, PCC Standard, Karabin Open, Karabin Standard, PC Iron.
 
 ## Aktualisierung von einer älteren Version
 

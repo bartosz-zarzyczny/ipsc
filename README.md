@@ -124,6 +124,19 @@ Przy pierwszym uruchomieniu powstaje konto `admin` z losowym hasłem, wypisanym 
 | **Mapowanie Dywizji** | Dla wybranych zawodów przypisać dywizje z pliku do standardowych, nadać kolor `#RRGGBB`, skopiować mapowania z innych zawodów. |
 | **Edytowanie Dywizji** | Dodać, zmienić i usunąć dywizje standardowe (używanej w mapowaniu nie można usunąć). |
 
+### Dywizje przy imporcie
+
+Plik `.cab` zawiera tylko numer dywizji (`DivId`), a w zawodach pistoletowych, PCC i mini rifle ten sam numer bywa różnymi dywizjami. Po kliknięciu **Wgraj plik .cab** panel pokazuje podgląd; zapis następuje po **Importuj**.
+
+- **Szablon dywizji** tłumaczy `DivId` na dywizję. Domyślny to „Strzelba”; drugi to „Pistolet / PCC / Mini Rifle”.
+- **Wklej wyniki** (opcjonalnie): na stronie z pełnymi wynikami Ctrl+A, Ctrl+C, potem Ctrl+V w polu. Dywizja jest przypisywana każdemu zawodnikowi po imieniu i nazwisku (imienników rozróżnia czas). Wymagany nagłówek z kolumnami `Name` i `Div`. Tekst nie jest zapisywany.
+- Pierwszeństwo: wyniki → wybór w podglądzie → szablon → nazwa domyślna.
+- Ostrzeżenia (inny rodzaj broni, `DivId` spoza szablonu) nie blokują importu — przycisk zmienia się na **Importuj mimo to**.
+- **Zapisz jako szablon** tworzy szablon z bieżącego przypisania (albo uzupełnia istniejący o tej nazwie).
+- „PC Optic” to „PCC Optics”. Warianty Mini Rifle są łączone w „Mini Rifle”, gdy w meczu występuje tylko jeden z nich. Własny wybór nazwy jest zapamiętywany.
+- Zawody już zaimportowane: **Mapowanie Dywizji** → wybierz zawody → „Szablon i wklejone wyniki”. Zapis usuwa ręczne przypisania dywizji tych zawodów (kolory zostają).
+- Szablony edytujesz w tej samej zakładce, w karcie „Szablony importu”.
+
 ### Łączenie i rozdzielanie zawodników
 
 WinMSS nie daje stałego identyfikatora zawodnika, więc ranking łączy starty po nazwisku i dywizji. Poprawki robisz w zakładce **Ranking**, sekcja „Łączenie i rozdzielanie zawodników”:
@@ -147,7 +160,7 @@ Szczegóły: [spec/flows/ranking-calculation.md](spec/flows/ranking-calculation.
 
 Wymagane w archiwum: `THEMATCH.XML`, `MEMBER.XML`, `ENROLLED.XML`, `STAGE.XML`, `SCORE.XML`. Opcjonalne: `CLUB.XML`, `SQUAD.XML`. Inne pliki są pomijane. Limity: 100 MB przesyłanego pliku, 200 plików i 100 MB po rozpakowaniu, 120 s na rozpakowanie. Szczegóły: [spec/flows/cab-parsing.md](spec/flows/cab-parsing.md).
 
-Poziom zawodów jest czytany z nazwy (np. „Level 2”, „L3”), a gdy go tam nie ma — z pola `MatchLevel` (+1).
+Poziom zawodów jest czytany z nazwy (np. „Level 2”, „L3”), a gdy go tam nie ma — przyjmowany jest L1.
 
 ### Dywizje (`DivId`)
 
@@ -177,7 +190,7 @@ python3 winmss_results.py --stage-detail         # ranking na każdym torze
 python3 winmss_results.py --csv wyniki.csv       # eksport CSV
 ```
 
-CLI nie korzysta z bazy, mapowań ani nazwy zawodów przy ustalaniu poziomu (używa `MatchLevel` + 1).
+CLI nie korzysta z bazy, mapowań ani nazwy zawodów przy ustalaniu poziomu (zawsze pokazuje L1).
 
 ## API
 
@@ -204,6 +217,11 @@ Wymagają sesji administratora (żądania zmieniające dane także tokenu CSRF):
 | `POST /admin/api/divisions-mapping/copy` | Kopiowanie mapowań |
 | `GET`, `POST /admin/api/standard-divisions` | Dywizje standardowe |
 | `PUT`, `DELETE /admin/api/standard-divisions/{id}` | Zmiana i usunięcie dywizji |
+| `POST /admin/api/import/preview` | Podgląd importu (niczego nie zapisuje) |
+| `POST /admin/api/matches/{id}/divisions` | Szablon i wklejone wyniki dla zapisanych zawodów |
+| `GET`, `POST /admin/api/import-templates` | Szablony importu |
+| `PUT`, `DELETE /admin/api/import-templates/{id}` | Zmiana i usunięcie szablonu |
+| `DELETE /admin/api/division-aliases` | Usunięcie zapamiętanej nazwy dywizji |
 
 Formularze panelu (`/admin/...`) i pełne kontrakty opisuje [spec/openapi.yaml](spec/openapi.yaml). Błędy JSON mają postać `{"error": "…", "code": "…"}`.
 
@@ -225,8 +243,10 @@ Kopię rób z całego katalogu danych przy zatrzymanej aplikacji (w trybie WAL o
 | `ranking_identities` | Ręczne łączenie zawodników: klucz (`ranking_id`, `match_id`, `comp_id`), `group_id` |
 | `standard_divisions` | Dywizje standardowe |
 | `division_mappings` | Klucz (`match_id`, `source_division`), `mapped_division_id`, `color` |
+| `import_templates`, `template_divisions` | Szablony importu (`DivId` → dywizja) |
+| `division_aliases` | Zapamiętane nazwy dywizji z wklejonych wyników |
 
-Wersja schematu (obecnie 2) jest w `PRAGMA user_version`; migracje uruchamiają się same przy starcie. Nowa baza dostaje dywizje: Modified, Open, Standard, Standard Manual, Classic, Rewolwer, Mini Rifle, Optics, PC Optic, Production, Production Optics, Mini Rifle Open, Mini Rifle Standard, PCC Optics, PCC Standard, Karabin Open, Karabin Standard.
+Wersja schematu (obecnie 3) jest w `PRAGMA user_version`; migracje uruchamiają się same przy starcie. Nowa baza dostaje dywizje: Modified, Open, Standard, Standard Manual, Classic, Rewolwer, Mini Rifle, Optics, Production, Production Optics, Mini Rifle Open, Mini Rifle Standard, PCC Optics, PCC Standard, Karabin Open, Karabin Standard, PC Iron.
 
 ## Aktualizacja ze starszej wersji
 

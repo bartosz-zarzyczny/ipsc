@@ -126,6 +126,19 @@ Le panneau est en polonais ; le nom polonais de l'onglet est indiqué en premier
 | **Mapowanie Dywizji** (Mappage des divisions) | Pour une compétition, associer les divisions du fichier aux divisions standard, choisir une couleur `#RRGGBB`, copier les mappages d'une autre compétition. |
 | **Edytowanie Dywizji** (Édition des divisions) | Ajouter, modifier et supprimer les divisions standard (une division utilisée dans un mappage ne peut pas être supprimée). |
 
+### Divisions à l'importation
+
+Un fichier `.cab` ne contient qu'un numéro de division (`DivId`), et en pistolet, PCC et mini rifle un même numéro peut désigner des divisions différentes. Après **Wgraj plik .cab** (importer), le panneau affiche un aperçu ; rien n'est enregistré avant **Importuj**.
+
+- **Szablon dywizji** (modèle de divisions) traduit `DivId` en division. Le modèle par défaut est « Strzelba » (fusil à pompe), l'autre « Pistolet / PCC / Mini Rifle ».
+- **Wklej wyniki** (coller les résultats, facultatif) : sur la page des résultats complets, Ctrl+A, Ctrl+C, puis Ctrl+V dans le champ. Chaque compétiteur reçoit sa division d'après son prénom et son nom (le temps départage les homonymes). Un en-tête avec les colonnes `Name` et `Div` est requis. Le texte n'est pas conservé.
+- Priorité : résultats → choix dans l'aperçu → modèle → nom par défaut.
+- Les avertissements (autre type d'arme, `DivId` absent du modèle) ne bloquent pas l'importation — le bouton devient **Importuj mimo to** (importer quand même).
+- **Zapisz jako szablon** (enregistrer comme modèle) crée un modèle à partir de l'attribution en cours, ou complète celui du même nom.
+- « PC Optic » désigne « PCC Optics ». Les variantes Mini Rifle sont réunies sous « Mini Rifle » quand la compétition n'en compte qu'une. Votre propre choix de nom est mémorisé.
+- Compétitions déjà importées : **Mapowanie Dywizji** → choisir la compétition → « Szablon i wklejone wyniki ». L'enregistrement supprime les attributions manuelles de divisions de cette compétition (les couleurs restent).
+- Les modèles se modifient dans le même onglet, carte « Szablony importu ».
+
 ### Fusionner et séparer des compétiteurs
 
 WinMSS ne fournit pas d'identifiant permanent ; le classement relie donc les participations par nom et division. Les corrections se font dans l'onglet **Ranking**, section « Łączenie i rozdzielanie zawodników » (fusion et séparation des compétiteurs) :
@@ -149,7 +162,7 @@ Détails (en polonais) : [spec/flows/ranking-calculation.md](spec/flows/ranking-
 
 L'archive doit contenir `THEMATCH.XML`, `MEMBER.XML`, `ENROLLED.XML`, `STAGE.XML`, `SCORE.XML`. Facultatifs : `CLUB.XML`, `SQUAD.XML`. Les autres fichiers sont ignorés. Limites : fichier envoyé de 100 Mo, 200 fichiers et 100 Mo après extraction, 120 s pour l'extraction. Détails (en polonais) : [spec/flows/cab-parsing.md](spec/flows/cab-parsing.md).
 
-Le niveau de la compétition est lu dans son nom (par exemple « Level 2 », « L3 ») ; à défaut, dans le champ `MatchLevel` (+1).
+Le niveau de la compétition est lu dans son nom (par exemple « Level 2 », « L3 ») ; à défaut, L1 est retenu.
 
 ### Divisions (`DivId`)
 
@@ -179,7 +192,7 @@ python3 winmss_results.py --stage-detail           # classement par épreuve
 python3 winmss_results.py --csv resultats.csv      # export CSV
 ```
 
-La CLI n'utilise ni la base ni les mappages, et ne lit pas le niveau dans le nom (elle utilise `MatchLevel` + 1).
+La CLI n'utilise ni la base ni les mappages, et ne lit pas le niveau dans le nom (elle affiche toujours L1).
 
 ## API
 
@@ -206,6 +219,11 @@ Nécessitent une session administrateur (et un jeton CSRF pour les requêtes qui
 | `POST /admin/api/divisions-mapping/copy` | Copier les mappages |
 | `GET`, `POST /admin/api/standard-divisions` | Divisions standard |
 | `PUT`, `DELETE /admin/api/standard-divisions/{id}` | Modifier et supprimer une division |
+| `POST /admin/api/import/preview` | Aperçu de l'importation (n'enregistre rien) |
+| `POST /admin/api/matches/{id}/divisions` | Modèle et résultats collés pour une compétition enregistrée |
+| `GET`, `POST /admin/api/import-templates` | Modèles d'importation |
+| `PUT`, `DELETE /admin/api/import-templates/{id}` | Modifier et supprimer un modèle |
+| `DELETE /admin/api/division-aliases` | Oublier un nom de division mémorisé |
 
 Les formulaires du panneau (`/admin/...`) et les contrats complets sont décrits dans [spec/openapi.yaml](spec/openapi.yaml). Les erreurs JSON ont la forme `{"error": "…", "code": "…"}`.
 
@@ -227,8 +245,10 @@ Sauvegardez tout le répertoire de données, application arrêtée (en mode WAL,
 | `ranking_identities` | Fusion manuelle : clé (`ranking_id`, `match_id`, `comp_id`), `group_id` |
 | `standard_divisions` | Divisions standard |
 | `division_mappings` | Clé (`match_id`, `source_division`), `mapped_division_id`, `color` |
+| `import_templates`, `template_divisions` | Modèles d'importation (`DivId` → division) |
+| `division_aliases` | Noms de divisions mémorisés depuis les résultats collés |
 
-La version du schéma (actuellement 2) est dans `PRAGMA user_version` ; les migrations s'exécutent automatiquement au démarrage. Une base neuve reçoit les divisions : Modified, Open, Standard, Standard Manual, Classic, Rewolwer, Mini Rifle, Optics, PC Optic, Production, Production Optics, Mini Rifle Open, Mini Rifle Standard, PCC Optics, PCC Standard, Karabin Open, Karabin Standard.
+La version du schéma (actuellement 3) est dans `PRAGMA user_version` ; les migrations s'exécutent automatiquement au démarrage. Une base neuve reçoit les divisions : Modified, Open, Standard, Standard Manual, Classic, Rewolwer, Mini Rifle, Optics, Production, Production Optics, Mini Rifle Open, Mini Rifle Standard, PCC Optics, PCC Standard, Karabin Open, Karabin Standard, PC Iron.
 
 ## Mise à jour depuis une ancienne version
 

@@ -126,6 +126,19 @@ Panel je v polštině; polský název záložky je uveden jako první.
 | **Mapowanie Dywizji** (Mapování divizí) | Pro vybraný závod přiřadit divize ze souboru ke standardním, nastavit barvu `#RRGGBB`, zkopírovat mapování z jiného závodu. |
 | **Edytowanie Dywizji** (Úprava divizí) | Přidat, změnit a smazat standardní divize (divizi použitou v mapování smazat nelze). |
 
+### Divize při importu
+
+Soubor `.cab` obsahuje jen číslo divize (`DivId`) a u pistolových, PCC a mini rifle závodů může stejné číslo znamenat různé divize. Po kliknutí na **Wgraj plik .cab** (nahrát) panel zobrazí náhled; uloží se až po **Importuj**.
+
+- **Szablon dywizji** (šablona divizí) překládá `DivId` na divizi. Výchozí je „Strzelba“ (brokovnice), druhá je „Pistolet / PCC / Mini Rifle“.
+- **Wklej wyniki** (vložit výsledky, nepovinné): na stránce s úplnými výsledky Ctrl+A, Ctrl+C a v poli Ctrl+V. Divize se přiřadí každému závodníkovi podle jména a příjmení (jmenovce rozliší čas). Je potřeba záhlaví se sloupci `Name` a `Div`. Text se neukládá.
+- Přednost: výsledky → volba v náhledu → šablona → výchozí název.
+- Upozornění (jiný druh zbraně, `DivId` mimo šablonu) import neblokují — tlačítko se změní na **Importuj mimo to** (přesto importovat).
+- **Zapisz jako szablon** (uložit jako šablonu) vytvoří šablonu z aktuálního přiřazení, nebo doplní šablonu téhož názvu.
+- „PC Optic“ znamená „PCC Optics“. Varianty Mini Rifle se sloučí do „Mini Rifle“, pokud je v závodě jen jedna z nich. Vlastní volba názvu se zapamatuje.
+- Již importované závody: **Mapowanie Dywizji** → vyberte závod → „Szablon i wklejone wyniki“. Uložení odstraní ruční přiřazení divizí tohoto závodu (barvy zůstanou).
+- Šablony se upravují na téže záložce v kartě „Szablony importu“.
+
 ### Spojování a rozdělování závodníků
 
 WinMSS neposkytuje trvalý identifikátor závodníka, žebříček proto spojuje starty podle jména a divize. Opravy provedete v záložce **Ranking**, v sekci „Łączenie i rozdzielanie zawodników“ (spojování a rozdělování závodníků):
@@ -149,7 +162,7 @@ Podrobnosti (polsky): [spec/flows/ranking-calculation.md](spec/flows/ranking-cal
 
 Archiv musí obsahovat `THEMATCH.XML`, `MEMBER.XML`, `ENROLLED.XML`, `STAGE.XML`, `SCORE.XML`. Volitelné: `CLUB.XML`, `SQUAD.XML`. Ostatní soubory se ignorují. Limity: nahrávaný soubor 100 MB, 200 souborů a 100 MB po rozbalení, 120 s na rozbalení. Podrobnosti (polsky): [spec/flows/cab-parsing.md](spec/flows/cab-parsing.md).
 
-Úroveň závodu se čte z názvu (například „Level 2“, „L3“); pokud tam není, z pole `MatchLevel` (+1).
+Úroveň závodu se čte z názvu (například „Level 2“, „L3“); pokud tam není, použije se L1.
 
 ### Divize (`DivId`)
 
@@ -179,7 +192,7 @@ python3 winmss_results.py --stage-detail         # pořadí na každém stanovi�
 python3 winmss_results.py --csv vysledky.csv     # export CSV
 ```
 
-CLI nepoužívá databázi ani mapování a úroveň neurčuje z názvu závodu (používá `MatchLevel` + 1).
+CLI nepoužívá databázi ani mapování a úroveň neurčuje z názvu závodu (vždy ukazuje L1).
 
 ## API
 
@@ -206,6 +219,11 @@ Vyžadují relaci administrátora (požadavky měnící data také token CSRF):
 | `POST /admin/api/divisions-mapping/copy` | Kopírování mapování |
 | `GET`, `POST /admin/api/standard-divisions` | Standardní divize |
 | `PUT`, `DELETE /admin/api/standard-divisions/{id}` | Změna a smazání divize |
+| `POST /admin/api/import/preview` | Náhled importu (nic neukládá) |
+| `POST /admin/api/matches/{id}/divisions` | Šablona a vložené výsledky pro uložený závod |
+| `GET`, `POST /admin/api/import-templates` | Šablony importu |
+| `PUT`, `DELETE /admin/api/import-templates/{id}` | Změna a smazání šablony |
+| `DELETE /admin/api/division-aliases` | Zapomenutí názvu divize |
 
 Formuláře panelu (`/admin/...`) a úplné kontrakty popisuje [spec/openapi.yaml](spec/openapi.yaml). Chyby JSON mají tvar `{"error": "…", "code": "…"}`.
 
@@ -227,8 +245,10 @@ Zálohujte celý datový adresář při zastavené aplikaci (v režimu WAL lež�
 | `ranking_identities` | Ruční spojování závodníků: klíč (`ranking_id`, `match_id`, `comp_id`), `group_id` |
 | `standard_divisions` | Standardní divize |
 | `division_mappings` | Klíč (`match_id`, `source_division`), `mapped_division_id`, `color` |
+| `import_templates`, `template_divisions` | Šablony importu (`DivId` → divize) |
+| `division_aliases` | Názvy divizí zapamatované z vložených výsledků |
 
-Verze schématu (aktuálně 2) je v `PRAGMA user_version`; migrace se spouštějí automaticky při startu. Nová databáze dostane divize: Modified, Open, Standard, Standard Manual, Classic, Rewolwer, Mini Rifle, Optics, PC Optic, Production, Production Optics, Mini Rifle Open, Mini Rifle Standard, PCC Optics, PCC Standard, Karabin Open, Karabin Standard.
+Verze schématu (aktuálně 3) je v `PRAGMA user_version`; migrace se spouštějí automaticky při startu. Nová databáze dostane divize: Modified, Open, Standard, Standard Manual, Classic, Rewolwer, Mini Rifle, Optics, Production, Production Optics, Mini Rifle Open, Mini Rifle Standard, PCC Optics, PCC Standard, Karabin Open, Karabin Standard, PC Iron.
 
 ## Aktualizace ze starší verze
 

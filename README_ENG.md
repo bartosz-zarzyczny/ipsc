@@ -126,6 +126,19 @@ The panel is in Polish; the Polish tab name is given first.
 | **Mapowanie Dywizji** (Division mapping) | For a selected match, assign divisions from the file to standard ones, set a `#RRGGBB` colour, copy mappings from another match. |
 | **Edytowanie Dywizji** (Division editing) | Add, change and delete standard divisions (one used in a mapping cannot be deleted). |
 
+### Divisions on import
+
+A `.cab` file holds only a division number (`DivId`), and in pistol, PCC and mini rifle matches the same number may stand for different divisions. After **Wgraj plik .cab** (upload) the panel shows a preview; nothing is saved until **Importuj** (import).
+
+- **Szablon dywizji** (division template) translates `DivId` into a division. The default is "Strzelba" (shotgun); the other one is "Pistolet / PCC / Mini Rifle".
+- **Wklej wyniki** (paste results, optional): on the full results page press Ctrl+A, Ctrl+C, then Ctrl+V in the field. Each competitor gets a division by first and last name (namesakes are told apart by time). A header with `Name` and `Div` columns is required. The text is not stored.
+- Priority: results → choice in the preview → template → default name.
+- Warnings (different firearm type, `DivId` missing from the template) do not block the import — the button changes to **Importuj mimo to** (import anyway).
+- **Zapisz jako szablon** (save as template) creates a template from the current assignment, or extends the one with that name.
+- "PC Optic" means "PCC Optics". Mini Rifle variants are merged into "Mini Rifle" when the match has only one of them. Your own choice of name is remembered.
+- Matches already imported: **Mapowanie Dywizji** → pick the match → "Szablon i wklejone wyniki". Saving removes that match's manual division assignments (colours stay).
+- Templates are edited on the same tab, in the "Szablony importu" card.
+
 ### Merging and splitting competitors
 
 WinMSS provides no permanent competitor identifier, so the ranking joins starts by name and division. You correct it in the **Ranking** tab, section "Łączenie i rozdzielanie zawodników" (merging and splitting competitors):
@@ -149,7 +162,7 @@ Details (in Polish): [spec/flows/ranking-calculation.md](spec/flows/ranking-calc
 
 The archive must contain `THEMATCH.XML`, `MEMBER.XML`, `ENROLLED.XML`, `STAGE.XML`, `SCORE.XML`. Optional: `CLUB.XML`, `SQUAD.XML`. Other files are ignored. Limits: 100 MB uploaded file, 200 files and 100 MB after extraction, 120 s for extraction. Details (in Polish): [spec/flows/cab-parsing.md](spec/flows/cab-parsing.md).
 
-The match level is read from the name (for example "Level 2", "L3"); if it is not there, from the `MatchLevel` field (+1).
+The match level is read from the name (for example "Level 2", "L3"); if it is not there, L1 is assumed.
 
 ### Divisions (`DivId`)
 
@@ -179,7 +192,7 @@ python3 winmss_results.py --stage-detail         # ranking on each stage
 python3 winmss_results.py --csv results.csv      # CSV export
 ```
 
-The CLI uses neither the database nor the mappings, and it does not use the match name to determine the level (it uses `MatchLevel` + 1).
+The CLI uses neither the database nor the mappings, and it does not use the match name to determine the level (it always shows L1).
 
 ## API
 
@@ -206,6 +219,11 @@ Require an administrator session (requests that change data also need a CSRF tok
 | `POST /admin/api/divisions-mapping/copy` | Copy mappings |
 | `GET`, `POST /admin/api/standard-divisions` | Standard divisions |
 | `PUT`, `DELETE /admin/api/standard-divisions/{id}` | Change and delete a division |
+| `POST /admin/api/import/preview` | Import preview (saves nothing) |
+| `POST /admin/api/matches/{id}/divisions` | Template and pasted results for a saved match |
+| `GET`, `POST /admin/api/import-templates` | Import templates |
+| `PUT`, `DELETE /admin/api/import-templates/{id}` | Change and delete a template |
+| `DELETE /admin/api/division-aliases` | Forget a remembered division name |
 
 Panel forms (`/admin/...`) and the full contracts are described in [spec/openapi.yaml](spec/openapi.yaml). JSON errors have the form `{"error": "…", "code": "…"}`.
 
@@ -227,8 +245,10 @@ Back up the whole data directory while the application is stopped (in WAL mode `
 | `ranking_identities` | Manual merging of competitors: key (`ranking_id`, `match_id`, `comp_id`), `group_id` |
 | `standard_divisions` | Standard divisions |
 | `division_mappings` | Key (`match_id`, `source_division`), `mapped_division_id`, `color` |
+| `import_templates`, `template_divisions` | Import templates (`DivId` → division) |
+| `division_aliases` | Division names remembered from pasted results |
 
-The schema version (currently 2) is stored in `PRAGMA user_version`; migrations run automatically at startup. A new database gets these divisions: Modified, Open, Standard, Standard Manual, Classic, Rewolwer, Mini Rifle, Optics, PC Optic, Production, Production Optics, Mini Rifle Open, Mini Rifle Standard, PCC Optics, PCC Standard, Karabin Open, Karabin Standard.
+The schema version (currently 3) is stored in `PRAGMA user_version`; migrations run automatically at startup. A new database gets these divisions: Modified, Open, Standard, Standard Manual, Classic, Rewolwer, Mini Rifle, Optics, Production, Production Optics, Mini Rifle Open, Mini Rifle Standard, PCC Optics, PCC Standard, Karabin Open, Karabin Standard, PC Iron.
 
 ## Upgrading from an older version
 
