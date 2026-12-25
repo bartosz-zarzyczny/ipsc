@@ -217,6 +217,60 @@ def _error_response(message: str, code: str | None = None, http_status: int = 40
     return jsonify(body), http_status
 
 
+class InputError(ValueError):
+    """Niepoprawne dane w żądaniu JSON — zwracane klientowi jako 400."""
+
+
+_MAX_ID = 2**31 - 1
+
+
+@app.errorhandler(InputError)
+def _invalid_input(error):
+    return _error_response(str(error), "invalid_input", 400)
+
+
+@app.errorhandler(OverflowError)
+def _number_out_of_range(error):
+    """Id z adresu lub formularza większe niż 64 bity, których SQLite nie przyjmie."""
+    return _error_response("Liczba poza zakresem", "invalid_input", 400)
+
+
+def _json_object() -> dict:
+    """Treść żądania, która musi być obiektem JSON."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        raise InputError("Oczekiwano obiektu JSON")
+    return data
+
+
+def _text_field(data: dict, key: str, required: bool = False) -> str:
+    """Pole tekstowe bez skrajnych spacji; brak i null oznaczają pusty tekst."""
+    value = data.get(key)
+    if value is None:
+        value = ""
+    if not isinstance(value, str):
+        raise InputError(f"Pole {key} musi być tekstem")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise InputError(f"Pole {key} zawiera niepoprawne znaki") from None
+    value = value.strip()
+    if required and not value:
+        raise InputError(f"Pole {key} jest wymagane")
+    return value
+
+
+def _id_field(data: dict, key: str) -> int:
+    """Dodatnia liczba całkowita (także zapisana jako tekst)."""
+    value = data.get(key)
+    if isinstance(value, str) and value.strip().isascii() and value.strip().isdigit():
+        value = int(value.strip()[:20])
+    # bool jest w Pythonie podtypem int
+    if not isinstance(value, int) or isinstance(value, bool) or not 0 < value <= _MAX_ID:
+        raise InputError(f"Pole {key} jest wymagane i musi być dodatnią liczbą całkowitą")
+    return value
+
+
 def _admin_redirect(message: str, category: str = "error", tab: str | None = None):
     """Wraca do panelu z komunikatem. Treść idzie przez sesję, nie przez adres URL."""
     flash(message, category)
@@ -354,11 +408,11 @@ def _prepare(cab_path: str) -> dict:
 @app.route("/api/set-language", methods=["POST"])
 def set_language():
     """Ustaw język aplikacji i zapisz w ciastku"""
-    data = request.get_json() or {}
+    data = _json_object()
     lang = data.get('language', 'pl')
     
     if lang not in SUPPORTED_LANGUAGES:
-        return jsonify({"error": "Nieznany język"}), 400
+        return _error_response("Nieznany język", "invalid_input", 400)
     
     response = jsonify({"status": "ok", "language": lang})
     response.set_cookie('language', lang, max_age=31536000)  # 1 rok
@@ -837,24 +891,18 @@ def admin_get_competitors(match_id):
 @admin_required
 def admin_update_competitor(match_id):
     """Update competitor's first name, last name, and optionally category."""
-    data = request.get_json()
-    
-    if not data:
-        return jsonify({"error": "Brak danych"}), 400
-    
+    data = _json_object()
+
     comp_id = data.get("comp_id")
-    firstname = data.get("firstname", "").strip()
-    lastname = data.get("lastname", "").strip()
-    raw_category = data.get("category", "")
-    category = raw_category.strip() if isinstance(raw_category, str) and raw_category.strip() else None
-    
-    if not comp_id or not firstname or not lastname:
-        return jsonify({"error": "Brak wymaganych pól: comp_id, firstname, lastname"}), 400
-    
+    if not isinstance(comp_id, (int, str)) or isinstance(comp_id, bool) or comp_id == "":
+        raise InputError("Pole comp_id jest wymagane i musi być liczbą lub tekstem")
+    firstname = _text_field(data, "firstname", required=True)
+    lastname = _text_field(data, "lastname", required=True)
+    category = _text_field(data, "category") or None  # brak = bez zmian
+
     if update_competitor_name(match_id, comp_id, firstname, lastname, category):
         return jsonify({"ok": True, "message": "Zawodnik zaktualizowany"})
-    else:
-        return jsonify({"error": "Nie znaleziono zawodnika"}), 404
+    return _error_response("Nie znaleziono zawodnika", "not_found", 404)
 
 
 @app.route("/admin/api/competitors/<int:match_id>/<comp_id>", methods=["DELETE"])
@@ -895,69 +943,49 @@ def admin_api_get_divisions_mapping():
 @admin_required
 def admin_api_set_divisions_mapping():
     """Set or update a division mapping."""
-    data = request.get_json() or {}
-    raw_match_id = data.get("match_id")
-    source_division = data.get("source_division", "").strip()
-    mapped_division_id = data.get("mapped_division_id")
-
-    if not isinstance(raw_match_id, (int, str)):
-        return jsonify({"error": "match_id jest wymagany i musi być liczbą"}), 400
-
-    try:
-        match_id = int(raw_match_id)
-    except (TypeError, ValueError):
-        return jsonify({"error": "match_id jest wymagany i musi być liczbą"}), 400
-    
-    if not source_division:
-        return jsonify({"error": "source_division jest wymagany"}), 400
-    
-    mapped_division_color = data.get("mapped_division_color")
-
-    # Jeśli mapped_division_id jest pusty, usuń mapowanie / zachowaj tylko kolor
-    if mapped_division_id is not None:
-        try:
-            mapped_division_id = int(mapped_division_id)
-        except (TypeError, ValueError):
-            return jsonify({"error": "mapped_division_id musi być liczbą"}), 400
-
-    # Normalize color (puste => None)
-    if isinstance(mapped_division_color, str):
-        mapped_division_color = mapped_division_color.strip() or None
-    if mapped_division_color is not None and not is_valid_color(mapped_division_color):
+    data = _json_object()
+    match_id = _id_field(data, "match_id")
+    source_division = _text_field(data, "source_division", required=True)
+    color = _text_field(data, "mapped_division_color") or None
+    if color is not None and not is_valid_color(color):
         return _error_response("Kolor musi mieć format #RRGGBB", "invalid_color", 400)
 
-    if set_division_mapping(match_id, source_division, mapped_division_id, mapped_division_color):
+    # null lub 0: usuń mapowanie / zachowaj tylko kolor
+    mapped_division_id = data.get("mapped_division_id")
+    if mapped_division_id in (None, 0, "0"):
+        mapped_division_id = None
+    else:
+        mapped_division_id = _id_field(data, "mapped_division_id")
+        if get_standard_division(mapped_division_id) is None:
+            return _error_response("Nie ma takiej dywizji standardowej", "invalid_input", 400)
+
+    if get_match(match_id) is None:
+        return _error_response("Nie znaleziono zawodów", "not_found", 404)
+
+    if set_division_mapping(match_id, source_division, mapped_division_id, color):
         return jsonify({
             "ok": True,
             "message": f"Mapowanie dla '{source_division}' w zawodach {match_id} zaktualizowane"
         })
-    else:
-        return jsonify({"error": "Nie udało się zapisać mapowania"}), 500
+    return _error_response("Nie udało się zapisać mapowania", "server_error", 500)
 
 
 @app.route("/admin/api/divisions-mapping/copy", methods=["POST"])
 @admin_required
 def admin_api_copy_divisions_mapping():
     """Copy all division mapping from source_match_id to target_match_id."""
-    data = request.get_json() or {}
-    source_match_id = data.get("source_match_id")
-    target_match_id = data.get("target_match_id")
-
-    if not isinstance(source_match_id, (int, str)) or not isinstance(target_match_id, (int, str)):
-        return jsonify({"error": "source_match_id i target_match_id są wymagane i muszą być liczbami"}), 400
-
-    try:
-        source_match_id = int(source_match_id)
-        target_match_id = int(target_match_id)
-    except (TypeError, ValueError):
-        return jsonify({"error": "source_match_id i target_match_id muszą być liczbami"}), 400
+    data = _json_object()
+    source_match_id = _id_field(data, "source_match_id")
+    target_match_id = _id_field(data, "target_match_id")
 
     if source_match_id == target_match_id:
-        return jsonify({"error": "source_match_id i target_match_id nie mogą być takie same"}), 400
+        return _error_response("source_match_id i target_match_id nie mogą być takie same", "invalid_input", 400)
+    if get_match(source_match_id) is None or get_match(target_match_id) is None:
+        return _error_response("Nie znaleziono zawodów", "not_found", 404)
 
     if copy_division_mappings(source_match_id, target_match_id):
         return jsonify({"ok": True, "message": f"Mapowania skopiowane z {source_match_id} do {target_match_id}"})
-    return jsonify({"error": "Nie udało się skopiować mapowania"}), 500
+    return _error_response("Nie udało się skopiować mapowania", "server_error", 500)
 
 
 @app.route("/admin/api/standard-divisions", methods=["GET"])
@@ -972,60 +1000,47 @@ def admin_api_get_standard_divisions():
 @admin_required
 def admin_api_add_standard_division():
     """Add a new standard division."""
-    data = request.get_json() or {}
-    division_id = data.get("id")
-    name = data.get("name", "").strip()
-    description = data.get("description", "").strip()
-    
-    if not division_id or not name:
-        return jsonify({"error": "id i name są wymagane"}), 400
-    
-    try:
-        division_id = int(division_id)
-    except (TypeError, ValueError):
-        return jsonify({"error": "id musi być liczbą"}), 400
-    
+    data = _json_object()
+    division_id = _id_field(data, "id")
+    name = _text_field(data, "name", required=True)
+    description = _text_field(data, "description")
+
     if add_standard_division(division_id, name, description):
         return jsonify({
             "ok": True,
             "message": f"Dywizja '{name}' dodana",
             "division": {"id": division_id, "name": name, "description": description}
         })
-    else:
-        return jsonify({"error": "Nie udało się dodać dywizji (ID może już istnieć lub nazwa zajęta)"}), 400
+    return _error_response("Nie udało się dodać dywizji (ID może już istnieć lub nazwa zajęta)",
+                           "constraint_violation", 400)
 
 
 @app.route("/admin/api/standard-divisions/<int:division_id>", methods=["PUT"])
 @admin_required
 def admin_api_update_standard_division(division_id):
     """Update an existing standard division."""
-    data = request.get_json() or {}
-    name = data.get("name", "").strip()
-    description = data.get("description", "").strip()
-    
-    if not name:
-        return jsonify({"error": "name jest wymagany"}), 400
-    
+    data = _json_object()
+    name = _text_field(data, "name", required=True)
+    description = _text_field(data, "description")
+
+    if get_standard_division(division_id) is None:
+        return _error_response("Nie ma takiej dywizji", "not_found", 404)
     if update_standard_division(division_id, name, description):
-        return jsonify({
-            "ok": True,
-            "message": f"Dywizja #{division_id} zaktualizowana"
-        })
-    else:
-        return jsonify({"error": "Nie udało się zaktualizować dywizji"}), 400
+        return jsonify({"ok": True, "message": f"Dywizja #{division_id} zaktualizowana"})
+    return _error_response("Nie udało się zaktualizować dywizji (nazwa może być zajęta)",
+                           "constraint_violation", 400)
 
 
 @app.route("/admin/api/standard-divisions/<int:division_id>", methods=["DELETE"])
 @admin_required
 def admin_api_delete_standard_division(division_id):
     """Delete a standard division."""
+    if get_standard_division(division_id) is None:
+        return _error_response("Nie ma takiej dywizji", "not_found", 404)
     if delete_standard_division(division_id):
-        return jsonify({
-            "ok": True,
-            "message": f"Dywizja #{division_id} usunięta"
-        })
-    else:
-        return jsonify({"error": "Nie udało się usunąć dywizji (być może jest używana w mapowaniach)"}), 400
+        return jsonify({"ok": True, "message": f"Dywizja #{division_id} usunięta"})
+    return _error_response("Nie udało się usunąć dywizji (być może jest używana w mapowaniach)",
+                           "constraint_violation", 400)
 
 
 # ---------------------------------------------------------------------------

@@ -259,3 +259,77 @@ class TestUserCreationErrors:
     def test_deleting_missing_user_reports_error(self, admin_client):
         admin_client.post("/admin/users/999")
         assert "Nie usunięto" in _flashes(admin_client)[0]
+
+
+# --- P2.3 --------------------------------------------------------------------
+
+_HUGE = 10**30
+
+_BAD_JSON = [
+    ("post", "/admin/api/standard-divisions", {"id": 50, "name": None}),
+    ("post", "/admin/api/standard-divisions", {"id": 50, "name": 7}),
+    ("post", "/admin/api/standard-divisions", {"id": 50, "name": "X", "description": ["a"]}),
+    ("post", "/admin/api/standard-divisions", {"id": _HUGE, "name": "X"}),
+    ("post", "/admin/api/standard-divisions", {"id": True, "name": "X"}),
+    ("post", "/admin/api/standard-divisions", {"id": -1, "name": "X"}),
+    ("post", "/admin/api/standard-divisions", {"id": 50, "name": "\ud800"}),
+    ("put", "/admin/api/standard-divisions/2", {"name": None}),
+    ("post", "/admin/api/divisions-mapping", {"match_id": 1, "source_division": 5}),
+    ("post", "/admin/api/divisions-mapping", {"match_id": 1, "source_division": None}),
+    ("post", "/admin/api/divisions-mapping", {"match_id": _HUGE, "source_division": "Open"}),
+    ("post", "/admin/api/divisions-mapping", {"match_id": 1, "source_division": "Open", "mapped_division_id": 999}),
+    ("post", "/admin/api/divisions-mapping", {"match_id": 1, "source_division": "Open", "mapped_division_id": 2.5}),
+    ("post", "/admin/api/divisions-mapping", {"match_id": 1, "source_division": "Open", "mapped_division_color": 5}),
+    ("post", "/admin/api/divisions-mapping/copy", {"source_match_id": _HUGE, "target_match_id": 1}),
+    ("post", "/admin/api/competitors/1", {"comp_id": 1, "firstname": None, "lastname": "X"}),
+    ("post", "/admin/api/competitors/1", {"comp_id": 1, "firstname": 3, "lastname": "X"}),
+    ("post", "/admin/api/competitors/1", {"comp_id": [1], "firstname": "A", "lastname": "X"}),
+    ("post", "/admin/api/competitors/1", {"comp_id": 1, "firstname": "A", "lastname": "X", "category": {}}),
+]
+
+_JSON_ENDPOINTS = [
+    ("post", "/api/set-language"),
+    ("post", "/admin/api/standard-divisions"),
+    ("put", "/admin/api/standard-divisions/2"),
+    ("post", "/admin/api/divisions-mapping"),
+    ("post", "/admin/api/divisions-mapping/copy"),
+    ("post", "/admin/api/competitors/1"),
+]
+
+
+def _assert_error(response, status):
+    assert response.status_code == status, response.get_data(as_text=True)
+    assert response.get_json()["error"]
+
+
+class TestAdminApiValidation:
+    @pytest.fixture(autouse=True)
+    def match(self, app):
+        db.save_match(_sample_match())
+
+    @pytest.mark.parametrize("method,url,payload", _BAD_JSON)
+    def test_wrong_types_give_400(self, admin_client, method, url, payload):
+        _assert_error(getattr(admin_client, method)(url, json=payload), 400)
+
+    @pytest.mark.parametrize("method,url", _JSON_ENDPOINTS)
+    @pytest.mark.parametrize("body", ["[1, 2]", '"tekst"', "nie json", ""])
+    def test_body_that_is_not_an_object_gives_400(self, admin_client, method, url, body):
+        response = getattr(admin_client, method)(url, data=body, content_type="application/json")
+        _assert_error(response, 400)
+
+    @pytest.mark.parametrize("method,url,payload", [
+        ("post", "/admin/api/divisions-mapping", {"match_id": 999, "source_division": "Open", "mapped_division_id": 2}),
+        ("post", "/admin/api/divisions-mapping/copy", {"source_match_id": 1, "target_match_id": 999}),
+        ("put", "/admin/api/standard-divisions/999", {"name": "Nowa"}),
+        ("delete", "/admin/api/standard-divisions/999", None),
+    ])
+    def test_missing_resource_gives_404(self, admin_client, method, url, payload):
+        _assert_error(getattr(admin_client, method)(url, json=payload), 404)
+
+    def test_huge_id_in_url_gives_400(self, client):
+        _assert_error(client.get(f"/api/matches/{_HUGE}"), 400)
+
+    def test_null_description_is_accepted(self, admin_client):
+        response = admin_client.post("/admin/api/standard-divisions",
+                                     json={"id": "50", "name": "Nowa", "description": None})
+        assert response.status_code == 200

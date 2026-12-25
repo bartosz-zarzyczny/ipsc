@@ -65,6 +65,13 @@ upraszcza obsługę po stronie klienta.
 5. **Logowanie błędów `500`** — używać `app.logger.error("kontekst: %s", exc)` przed
    zwróceniem odpowiedzi; nigdy nie ujawniać stack trace w odpowiedzi.
 
+## Walidacja treści JSON
+
+Endpointy czytają treść przez `_json_object()`, a pola przez `_text_field()` i `_id_field()`.
+Zły typ, brak obiektu JSON lub liczba poza zakresem to `InputError` → `400 invalid_input`.
+`null` w polu tekstowym znaczy to samo co brak pola. Odwołanie do nieistniejących zawodów
+lub dywizji docelowej w adresie/treści daje `404` (wyjątek: `mapped_division_id` — `400`).
+
 ## Konsekwencje
 
 - Klienci JS mogą polegać na `response.error` jako zawsze obecnym kluczu przy błędach.
