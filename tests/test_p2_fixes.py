@@ -146,15 +146,6 @@ class TestInvalidCab:
         assert db.list_matches() == []
         assert any("Nie zaimportowano" in message for message in _flashes(admin_client))
 
-    def test_analyze_of_junk_returns_400(self, admin_client):
-        response = admin_client.post("/api/analyze", data={"file": (io.BytesIO(b"junk"), "x.cab")},
-                                     content_type="multipart/form-data")
-
-        assert response.status_code == 400
-        assert response.get_json()["code"] == "invalid_cab"
-        assert db.list_matches() == []
-
-
 # --- P2.1, P2.4 --------------------------------------------------------------
 
 def _sample_match():
@@ -288,7 +279,6 @@ _BAD_JSON = [
 ]
 
 _JSON_ENDPOINTS = [
-    ("post", "/api/set-language"),
     ("post", "/admin/api/standard-divisions"),
     ("put", "/admin/api/standard-divisions/2"),
     ("post", "/admin/api/divisions-mapping"),

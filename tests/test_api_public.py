@@ -188,42 +188,24 @@ def test_id_out_of_range_returns_documented_400(client, url):
 
 
 # ---------------------------------------------------------------------------
-# GET /api/translations
+# Usunięte endpointy (PLAN.md P3.2)
 # ---------------------------------------------------------------------------
 
-class TestTranslations:
-    def test_default_language_returns_200(self, client):
-        r = client.get("/api/translations")
-        assert r.status_code == 200
-
-    def test_returns_dict(self, client):
-        data = client.get("/api/translations").get_json()
-        assert isinstance(data, dict)
-
-    def test_polish_language_explicit(self, client):
-        r = client.get("/api/translations?lang=pl")
-        assert r.status_code == 200
-
-    def test_english_language(self, client):
-        r = client.get("/api/translations?lang=en")
-        assert r.status_code == 200
-
-    def test_unknown_language_falls_back_to_pl(self, client):
-        # Nieznany język — fallback do pl (nie 404)
-        r = client.get("/api/translations?lang=xx")
-        assert r.status_code == 200
+@pytest.mark.parametrize("method,url", [
+    ("get", "/api/translations"),
+    ("post", "/api/set-language"),
+    ("get", "/api/check-local"),
+    ("post", "/api/analyze"),
+    ("get", "/api/analyze-local"),
+])
+def test_removed_endpoints_return_404(admin_client, method, url):
+    assert getattr(admin_client, method)(url).status_code == 404
 
 
-# ---------------------------------------------------------------------------
-# GET /api/check-local
-# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("lang", ["pl", "en", "de", "fr", "cz"])
+def test_translations_are_served_as_static_files(client, lang):
+    response = client.get(f"/static/i18n/{lang}.json")
 
-class TestCheckLocal:
-    def test_returns_200(self, client):
-        r = client.get("/api/check-local")
-        assert r.status_code == 200
-
-    def test_returns_exists_field(self, client):
-        data = client.get("/api/check-local").get_json()
-        assert "exists" in data
-        assert isinstance(data["exists"], bool)
+    assert response.status_code == 200
+    assert isinstance(response.get_json(), dict)
+    response.close()

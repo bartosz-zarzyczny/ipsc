@@ -37,8 +37,6 @@ def test_container_runs_gunicorn_as_unprivileged_user():
 
 def test_compose_does_not_mount_the_cab_file():
     assert not any("WinMSS" in str(v) for v in _compose()["volumes"])
-    override = _compose("docker-compose.override.example.yml")["volumes"][0]
-    assert override["bind"]["create_host_path"] is False
 
 
 def test_healthcheck_command_succeeds_against_running_app(app):

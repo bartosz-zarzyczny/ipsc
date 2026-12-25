@@ -118,7 +118,6 @@ limiter = Limiter(
     storage_uri="memory://",
 )
 
-SUPPORTED_LANGUAGES = ("pl", "en", "de", "fr", "cz")
 MIN_PASSWORD_LENGTH = 8
 
 init_db()
@@ -394,95 +393,9 @@ def _prepare(cab_path: str) -> dict:
 # Routes
 # ---------------------------------------------------------------------------
 
-@app.route("/api/set-language", methods=["POST"])
-def set_language():
-    """Ustaw język aplikacji i zapisz w ciastku"""
-    data = _json_object()
-    lang = data.get('language', 'pl')
-    
-    if lang not in SUPPORTED_LANGUAGES:
-        return _error_response("Nieznany język", "invalid_input", 400)
-    
-    response = jsonify({"status": "ok", "language": lang})
-    response.set_cookie('language', lang, max_age=31536000)  # 1 rok
-    return response
-
-@app.route("/api/translations", methods=["GET"])
-def get_translations():
-    """Pobierz tłumaczenia dla wybranego języka"""
-    import json
-    lang = request.args.get('lang', 'pl')
-    
-    if lang not in SUPPORTED_LANGUAGES:
-        lang = 'pl'
-    
-    translation_file = os.path.join(os.path.dirname(__file__), f'static/i18n/{lang}.json')
-    
-    try:
-        with open(translation_file, 'r', encoding='utf-8') as f:
-            translations = json.load(f)
-        return jsonify(translations)
-    except FileNotFoundError:
-        return jsonify({"error": "Tłumaczenia nie znalezione"}), 404
-
 @app.route("/")
 def index():
     return render_template("index.html")
-
-
-@app.route("/api/analyze", methods=["POST"])
-@admin_required
-def analyze():
-    if "file" not in request.files:
-        return jsonify({"error": "Brak pliku w żądaniu"}), 400
-    f = request.files["file"]
-    if not f.filename:
-        return jsonify({"error": "Nie wybrano pliku"}), 400
-    if not f.filename.lower().endswith(".cab"):
-        return jsonify({"error": "Plik musi mieć rozszerzenie .cab"}), 400
-
-    tmp = tempfile.NamedTemporaryFile(suffix=".cab", delete=False)
-    try:
-        f.save(tmp.name)
-        tmp.close()
-        result = _prepare(tmp.name)
-        match_id = save_match(result)
-        result["match"]["id"] = match_id
-        return jsonify(result)
-    except CabError as exc:
-        app.logger.warning("Odrzucony plik .cab: %s", exc)
-        return _error_response(str(exc), "invalid_cab", 400)
-    except Exception as exc:
-        app.logger.error("analyze error: %s", exc)
-        return jsonify({"error": "Błąd przetwarzania pliku"}), 500
-    finally:
-        os.unlink(tmp.name)
-
-
-@app.route("/api/analyze-local")
-@admin_required
-def analyze_local():
-    """Analizuje WinMSS.cab z katalogu roboczego."""
-    path = os.path.join(os.getcwd(), "WinMSS.cab")
-    if not os.path.exists(path):
-        return jsonify({"error": "Plik WinMSS.cab nie znaleziony w bieżącym katalogu"}), 404
-    try:
-        result = _prepare(path)
-        match_id = save_match(result)
-        result["match"]["id"] = match_id
-        return jsonify(result)
-    except CabError as exc:
-        app.logger.warning("Odrzucony plik .cab: %s", exc)
-        return _error_response(str(exc), "invalid_cab", 400)
-    except Exception as exc:
-        app.logger.error("analyze-local error: %s", exc)
-        return jsonify({"error": "Błąd przetwarzania pliku"}), 500
-
-
-@app.route("/api/check-local")
-def check_local():
-    exists = os.path.exists(os.path.join(os.getcwd(), "WinMSS.cab"))
-    return jsonify({"exists": exists})
 
 
 @app.route("/api/matches")
