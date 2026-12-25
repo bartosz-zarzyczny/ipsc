@@ -3,7 +3,8 @@
 - Status: accepted
 - Data: 2026-04-05
 - Powiązane: [database.py](../../database.py) — funkcje `add_user()`, `verify_user()`,
-  `change_password()`; [app.py](../../app.py) — dekorator `@admin_required`, `admin_login()`
+  `change_password()`; [routes/common.py](../../routes/common.py) — dekorator `@admin_required`;
+  [routes/admin.py](../../routes/admin.py) — `admin_login()`; [app.py](../../app.py) — ciasteczko i nagłówki
 
 ## Kontekst
 
@@ -32,7 +33,7 @@ hex bez separatora `:` i:
 
 Format legacy jest wyłącznie do migracji — żadna nowa ścieżka kodu nie generuje SHA-256 hex.
 
-### 2. Sesje — Flask server-side session cookie
+### 2. Sesje — podpisane ciasteczko sesji Flaska
 
 Sesja przechowywana w podpisanym ciasteczku (`itsdangerous` przez Flask). Klucz sesji
 (`SECRET_KEY`) musi być ustawiony przez zmienną środowiskową. Jeśli brak — generowany
@@ -85,9 +86,12 @@ Wszystkie formularzowe `POST`/`PUT`/`DELETE` wymagają tokenu CSRF. Wyłączane 
 
 Każda odpowiedź ma `Content-Security-Policy` (bez obcych źródeł poza cdn.jsdelivr.net
 i cdnjs.cloudflare.com, `frame-ancestors 'none'`), `X-Frame-Options: DENY`,
-`X-Content-Type-Options: nosniff` i `Referrer-Policy: same-origin`. `script-src` zawiera
-`'unsafe-inline'`, bo skrypty są wbudowane w szablony — CSP nie zastępuje escapowania;
-usunięcie go wymaga przeniesienia JS do `static/` (PLAN.md P3.6).
+`X-Content-Type-Options: nosniff` i `Referrer-Policy: same-origin`.
+
+`script-src` nie ma `'unsafe-inline'`: skrypty są w `static/js/`, więc w HTML nie wolno
+używać wbudowanych `<script>` ani atrybutów `on*=` — akcje podpina się przez `data-action`
+i `data-confirm`. `style-src` nadal ma `'unsafe-inline'`, bo style są w szablonach
+i atrybutach `style`. CSP nie zastępuje escapowania.
 
 Zasoby z CDN mają `integrity` (SRI). Zmiana wersji biblioteki wymaga nowego skrótu
 z pobranego pliku.

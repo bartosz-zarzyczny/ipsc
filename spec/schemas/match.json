@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "match.json",
   "title": "MatchResult",
-  "description": "Full match result — the canonical structure produced by _prepare() and stored in matches.data_json. Also returned verbatim by GET /api/matches/{id}.",
+  "description": "Full match result — the canonical structure produced by prepare_match() (match_import.py) and stored in matches.data_json. Also returned verbatim by GET /api/matches/{id}.",
   "type": "object",
   "required": ["match", "stages", "competitors"],
   "additionalProperties": false,

@@ -262,6 +262,22 @@ components:
 paths:
   # ── Public ────────────────────────────────────────────────────────────────
 
+  # ── Strony HTML ────────────────────────────────────────────────────────────
+
+  /:
+    get:
+      tags: [public]
+      operationId: indexPage
+      summary: Strona z wynikami
+      description: Przeglądarka wyników. Dane pobiera z `/api/...`, tłumaczenia z `/static/i18n/{lang}.json`.
+      responses:
+        "200":
+          description: Strona HTML.
+          content:
+            text/html:
+              schema:
+                type: string
+
   /api/matches:
     get:
       tags: [public]
@@ -946,6 +962,44 @@ paths:
           $ref: "#/components/responses/NotFound"
 
   # ── Admin API — Users ──────────────────────────────────────────────────────
+
+  /admin:
+    get:
+      tags: [admin-ui]
+      operationId: adminPanel
+      summary: Panel administracyjny
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: tab
+          in: query
+          required: false
+          description: Zakładka otwierana po przekierowaniu z formularza.
+          schema:
+            type: string
+            enum: [rankings, users]
+        - name: edit_ranking_id
+          in: query
+          required: false
+          description: Ranking otwierany w formularzu edycji.
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Strona HTML panelu.
+          content:
+            text/html:
+              schema:
+                type: string
+        "302":
+          description: Brak ważnej sesji — przekierowanie na `/admin/login`.
+        "400":
+          description: "`edit_ranking_id` poza zakresem liczbowym."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /admin/users:
     get:

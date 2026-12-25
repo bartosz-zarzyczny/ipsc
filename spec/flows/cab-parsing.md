@@ -2,7 +2,8 @@
 
 **Źródłowe funkcje:** `winmss_results.extract_cab()`, `parse_winmss_xml()`, `load_data()`  
 **Dane wejściowe:** ścieżka do pliku `.cab` wyprodukowanego przez oprogramowanie WinMSS  
-**Dane wyjściowe:** słownik `data` z kluczami: `match`, `members`, `enrolled`, `stages`, `scores`, `clubs`, `squads`
+**Dane wyjściowe:** słownik `data` z kluczami: `match`, `members`, `enrolled`, `stages`, `scores`, `clubs`, `squads`  
+**Wywołujący:** `match_import.prepare_match()` (import w panelu) i `winmss_results.main()` (CLI)
 
 ---
 
@@ -40,7 +41,7 @@ load_data()
     │    ┌─────────────────┬───────────────────────────────────────────────┐
     │    │ Plik XML        │ Zawartość                                    │
     │    ├─────────────────┼───────────────────────────────────────────────┤
-    │    │ THEMATCH.XML    │ Metadane meczu: MatchName, MatchDt, MatchLevel│
+    │    │ THEMATCH.XML    │ MatchName, MatchDt, MatchLevel, FirearmId    │
     │    │ MEMBER.XML      │ Zawodnicy: MemberId, Lastname, Firstname,     │
     │    │                 │   Female, RegionId                            │
     │    │ ENROLLED.XML    │ Rejestracja: MemberId, CompId, DivId, CatId, │
@@ -61,7 +62,7 @@ load_data()
     │
     ▼
 dict data = {
-    "match":    [ {MatchName, MatchDt, MatchLevel} ],
+    "match":    [ {MatchName, MatchDt, MatchLevel, FirearmId} ],
     "members":  [ {MemberId, Lastname, …}, … ],
     "enrolled": [ {MemberId, CompId, DivId, …}, … ],
     "stages":   [ {StageId, StageName, MaxPoints}, … ],
@@ -120,9 +121,10 @@ Wiersz `<z:row … />` dopasowywany jest atrybut po atrybucie, więc wartość m
 | `"13"` | Modified     | Shotgun                        |
 | inne  | `Div<id>`     | Fallback — nieznane dywizje    |
 
-> **Uwaga:** DivId `"1"` i `"10"` mapują się na tę samą nazwę `"Open"`. W zawodach
-> mieszanych (pistolet + shotgun) może to powodować kolizje w widoku per-dywizja.
-> Rozwiązanie: funkcja admin mapowania dywizji (patrz [division-mapping.md](division-mapping.md)).
+> **Uwaga:** na prawdziwym pliku sprawdzono tylko DivId 10–13 (shotgun); nazwy 1–9 są
+> niezweryfikowane. DivId `"1"` i `"10"` mają tę samą nazwę `"Open"`. W rankingu dywizje
+> o tej samej nazwie, ale różnym `FirearmId`, nie są łączone
+> (patrz [ranking-calculation.md](ranking-calculation.md)).
 
 ### CatId → kategoria (`CATEGORY_NAMES`)
 
@@ -152,8 +154,9 @@ Pola: `Female`, `IsDisq` (w enrolled i scores).
 | Brak CLUB.XML / SQUAD.XML | `load()` zwraca `[]` |
 | Rozpakowywanie dłuższe niż 120 s | `CabError` |
 | Błąd wypakowania (returncode ≠ 0) | `CabError` z komunikatem narzędzia |
-| `CabError` w API (`/api/analyze*`) | `400`, `code: invalid_cab` |
-| `CabError` w panelu (`/admin/upload`) | przekierowanie z komunikatem (`flash`) |
+| `CabError` w panelu (`/admin/upload`) | przekierowanie z komunikatem (`flash`), nic nie jest zapisywane |
+| `CabError` w CLI | komunikat na stderr, kod wyjścia 1 |
+| Przesyłany plik większy niż 100 MB | `413` (`MAX_CONTENT_LENGTH`) |
 | Błąd odczytu XML (encoding) | `errors="replace"` — znak zastępczy `\ufffd`, parsowanie kontynuowane |
 | Zawodnik bez wyników na torze | `stage_scores[i] = None` |
 | ShootTime = 0 | HF = 0.0 (dzielenie przez zero zabezpieczone) |
@@ -164,5 +167,17 @@ Pola: `Female`, `IsDisq` (w enrolled i scores).
 
 `extract_cab()` wywołuje **zewnętrzny proces** (`subprocess.run`). W środowisku
 produkcyjnym Docker (patrz [Dockerfile](../../Dockerfile)) `cabextract` musi być
-zainstalowany w obrazie. W testach `extract_cab()` mockujemy — testy nie
-wymagają pliku `.cab` ani zewnętrznych narzędzi.
+zainstalowany w obrazie. Testy budują małe syntetyczne archiwa (`tests/cab_builder.py`)
+i rozpakowują je prawdziwym narzędziem; gdy go brakuje, te testy są pomijane.
+
+---
+
+## Po parsowaniu: `prepare_match()`
+
+`match_import.py` zamienia dane w słownik zapisywany w `matches.data_json`:
+
+- poziom zawodów: z nazwy (`LEVEL 2`, `LEVEL II`, `L2`, `L II`), a gdy brak — `MatchLevel + 1`;
+- `match.firearm_id` z `FirearmId`, gdy jest liczbą;
+- `max_hf_by_div` dla każdego toru (`ranking.max_hf_by_division()`).
+
+CLI zawsze pokazuje `MatchLevel + 1`.

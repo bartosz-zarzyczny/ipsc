@@ -1,7 +1,7 @@
 # Flow: Obliczanie wyników i rankingu
 
 **Źródłowe funkcje:** `winmss_results.build_results()`, `rank_competitors()`,
-`add_percent_of_best()`, `app._prepare()`  
+`add_percent_of_best()`, `match_import.prepare_match()`, `ranking.build_standings()`  
 **Dane wejściowe:** plik `.cab` (ścieżka) lub słownik `data` (w testach)  
 **Dane wyjściowe:** słownik `{ match, stages[], competitors[] }` gotowy do serializacji JSON
 
@@ -69,7 +69,7 @@ add_percent_of_best()
     │  ─ pct = (total_points / best_pts) × 100  (0.0 dla DSQ)
     │
     ▼
-_prepare() — finalna serializacja
+prepare_match() — finalna serializacja (match_import.py)
     │
     ├─ Oblicz max_hf_by_div per tor per dywizja (ranking.max_hf_by_division)
     │    stage_div_max_hf[i][division] = max HF (bez DSQ na torze i DSQ zawodnika)
@@ -168,4 +168,4 @@ Dwóch zawodników z identycznym `total_points` (zmiennoprzecinkowym) otrzymuje 
 3. Lider aktywnych zawodników ma `pct == 100.0`.
 4. `total_points == total_points_overall` — są to aliasy (oba przechowywane oddzielnie).
 5. `sc["pts"]` po `build_results` zawiera `stage_pts_in_div` (per-dywizja), **nie** surowy `FinalScore`.
-6. `stage_div_max_hf` w odpowiedzi API jest obliczany w `_prepare()`, **nie** w `build_results()`.
+6. `stage_div_max_hf` w odpowiedzi API jest obliczany w `prepare_match()`, **nie** w `build_results()`.

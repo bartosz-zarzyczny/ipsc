@@ -78,7 +78,8 @@ Po przejściu wszystkich zawodników:
 ## Zasady wynikające z tej decyzji
 
 1. **`apply_division_mappings()` jest wywoływana wyłącznie w warstwie API** — nigdy wewnątrz
-   funkcji bazy danych ani parsera. Miejsca wywołania: `api_get_match()`, `api_get_ranking()`.
+   funkcji bazy danych ani parsera. Miejsca wywołania: `api_get_match()` w `routes/public.py`
+   i `_load_ranking_matches()` w `routes/common.py` (ranking i łączenie zawodników).
 2. **Kopie mapowań są idempotentne** — wielokrotne wywołanie `copy_division_mappings(src, tgt)`
    daje ten sam wynik (INSERT OR REPLACE semantics).
 3. **`mapped_division_id = null` oznacza "brak mapowania ID"** — rekord może nadal istnieć

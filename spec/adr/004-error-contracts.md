@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Data: 2026-04-05
-- Powiązane: [app.py](../../app.py) — helper `_error_response()`
+- Powiązane: [routes/common.py](../../routes/common.py) — helper `_error_response()`
 - Powiązane: [spec/schemas/error.json](../schemas/error.json)
 
 ## Kontekst
@@ -14,7 +14,7 @@ return jsonify({"error": "Brak danych"}), 400                  # standard
 return jsonify({"error": "Nie udało się..."}), 500             # standard
 ```
 Wszystkie używały tego samego kształtu, ale bez mechanizmu egzekwowania — każdy nowy
-endpoint mógł wprowadzić inny format. Klienci (JS w `index.html`, `admin.html`)
+endpoint mógł wprowadzić inny format. Klienci (JS szablonów, dziś w `static/js/`)
 sprawdzali obecność klucza `error` bez walidacji struktury.
 
 ## Decyzja
@@ -59,7 +59,7 @@ upraszcza obsługę po stronie klienta.
    z komunikatem w sesji (`flash`). Treści wyjątków nie pokazuje się użytkownikowi —
    trafiają do logu (`app.logger.exception`).
 3. **`code` jest opcjonalny** ale zalecany dla nowych endpointów:
-   rekomendowane wartości: `not_found`, `missing_file`, `auth_required`, `invalid_input`,
+   używane wartości: `not_found`, `auth_required`, `invalid_input`, `invalid_color`,
    `constraint_violation`, `server_error`.
 4. **Pole `error` pozostaje po polsku** — zmiana wymaga aktualizacji tłumaczeń w `static/i18n/`.
 5. **Logowanie błędów `500`** — używać `app.logger.error("kontekst: %s", exc)` przed
@@ -77,5 +77,6 @@ lub dywizji docelowej w adresie/treści daje `404` (wyjątek: `mapped_division_i
 - Klienci JS mogą polegać na `response.error` jako zawsze obecnym kluczu przy błędach.
 - Testy kontraktowe mogą walidować każdą odpowiedź błędną względem
   [spec/schemas/error.json](../schemas/error.json) bez case-by-case sprawdzania.
-- Migracja istniejących endpointów do `_error_response()` jest przeprowadzana stopniowo —
-  helper jest kompatybilny wstecznie (ta sama struktura JSON).
+- Migracja do `_error_response()` jest zakończona: wszystkie błędy JSON mają pole `code`.
+  Wyjątkiem są strony HTML błędów CSRF (400), limitu logowania (429) i zbyt dużego pliku (413),
+  generowane przez biblioteki.

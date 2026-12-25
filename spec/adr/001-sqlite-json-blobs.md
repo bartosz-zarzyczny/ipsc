@@ -32,7 +32,7 @@ Cała struktura `{match, stages[], competitors[]}` serializowana do `data_json T
 Metadane skrótowe (`name`, `date`, `level`, `multiplier`) pozostają kolumnami relacyjnymi
 dla potrzeb listowania i sortowania bez deserializacji.
 
-Zalety: zero migracji przy zmianie struktury `_prepare()`; odczyt = jeden `SELECT` bez JOIN;
+Zalety: zero migracji przy zmianie struktury `prepare_match()`; odczyt = jeden `SELECT` bez JOIN;
 format wyjściowy API == format przechowywania (brak mapowania warstw).  
 Wady: brak możliwości zapytań wewnątrz JSON (bez SQLite JSON1); edycja pól wymaga
 pełnego deserialization → modyfikacja → serialize.
@@ -56,7 +56,7 @@ to granica: wszystko co jest potrzebne **bez** ładowania pełnych danych zawod�
 
 1. **Nie dodawać pól do `data_json` które mogą być potrzebne do listowania** — takie pola
    trafiają jako kolumny relacyjne w tabeli `matches`.
-2. **Wersjonowanie formatu bloba** — każda zmiana schematu `_prepare()` musi być udokumentowana
+2. **Wersjonowanie formatu bloba** — każda zmiana formatu z `prepare_match()` (`match_import.py`) musi być udokumentowana
    w [spec/schemas/match.json](../schemas/match.json). Nie wymagamy migracji istniejących
    rekordów jeśli nowe pola mają wartości domyślne i są opcjonalne w schemacie.
 3. **Edycja wewnątrz bloba** — akceptowalna tylko dla operacji administracyjnych (admin panel).
