@@ -348,12 +348,18 @@ def _prepare(cab_path: str) -> dict:
         # MatchLevel w WinMSS liczony jest od zera (0 = L1)
         level = int(match_info.get("MatchLevel", 0)) + 1
     
+    match_meta = {
+        "name":  match_name if match_name else "(brak nazwy)",
+        "date":  match_info.get("MatchDt", "")[:10],
+        "level": level,
+    }
+    # Rodzaj broni rozróżnia w rankingu dywizje o tej samej nazwie (ranking.py)
+    firearm_id = str(match_info.get("FirearmId", "")).strip()
+    if firearm_id.isascii() and firearm_id.isdigit():
+        match_meta["firearm_id"] = int(firearm_id[:9])
+
     return {
-        "match": {
-            "name":  match_name if match_name else "(brak nazwy)",
-            "date":  match_info.get("MatchDt", "")[:10],
-            "level": level,
-        },
+        "match": match_meta,
         "stages": [
             {
                 "id":         s.get("StageId"),

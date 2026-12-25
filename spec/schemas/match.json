@@ -33,6 +33,11 @@
           "minimum": 1,
           "maximum": 5
         },
+        "firearm_id": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "WinMSS FirearmId of the match (3 = shotgun). Absent in matches imported before it was stored."
+        },
         "multiplier": {
           "type": "number",
           "description": "Ranking score multiplier applied when match is part of a ranking. Injected by get_match_with_multiplier(); not stored in data_json.",

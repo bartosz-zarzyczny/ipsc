@@ -55,7 +55,7 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
   - Poprawka: ustalić na prawdziwym pliku, która wersja jest poprawna.
 
 - [ ] **P0.8 Kolizje i niespójne nazwy dywizji** 🔍
-  - **Czeka na decyzję:** sprawdzony plik to shotgun (`FirearmId=3`, `DivId` 10–13). Potrzebne są pliki z innych broni i decyzja o nazwach — ich zmiana dotknie istniejących mapowań i rankingów.
+  - **Częściowo:** import zapisuje `FirearmId`; w rankingu dywizje o tej samej nazwie, ale różnej broni, nie są już łączone (starsze importy bez `FirearmId` nie są przez to rozdzielane, dopóki da się je dopasować po `DivId`); „Revolver” i „Rewolwer” w jednym rankingu to jedna dywizja. Nazwy w parserze bez zmian. Nadal potrzebne: pliki WinMSS z innych broni niż shotgun, żeby sprawdzić ich `FirearmId` i `DivId` i nazwać je (dziś dopisek „broń N”; `DivId` 1–9 w parserze są niezweryfikowane), oraz decyzja organizatora, czy zmieniać istniejące nazwy (dotknie mapowań).
   - Gdzie: [winmss_results.py](winmss_results.py#L31), [app.py](app.py#L88)
   - Problem: `DivId` 1 i 10 to „Open”, 2 i 11 to „Standard” (pistolet i shotgun się mieszają); parser zwraca „Revolver”, a lista standardowa ma „Rewolwer”.
   - Poprawka: mapować `DivId` razem z rodzajem broni (`FirearmId`), ujednolicić nazwy.

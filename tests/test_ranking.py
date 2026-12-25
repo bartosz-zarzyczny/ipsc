@@ -5,12 +5,18 @@ import json
 import pathlib
 
 import jsonschema
+import pytest
 
 import database as db
+from cab_builder import build_cab, winmss_files
 from ranking import build_standings, recompute_division_points
 
 SCHEMA = json.loads(
     (pathlib.Path(__file__).parent.parent / "spec" / "schemas" / "standings.json").read_text(encoding="utf-8")
+)
+
+MATCH_SCHEMA = json.loads(
+    (pathlib.Path(__file__).parent.parent / "spec" / "schemas" / "match.json").read_text(encoding="utf-8")
 )
 
 
@@ -145,3 +151,80 @@ def test_standings_endpoint_unknown_ranking_returns_404(client):
 
     assert res.status_code == 404
     assert res.get_json()["code"] == "not_found"
+
+
+# --- P0.8: rodzaj broni -----------------------------------------------------
+
+def _gun_match(match_id, firearm_id, *competitors):
+    match = _match(match_id, *competitors)
+    if firearm_id is not None:
+        match["match"]["firearm_id"] = firearm_id
+    return match
+
+
+def _gun(name, div_id, division="Open", points=100, comp_id="1"):
+    return {**_comp(name, points, division, comp_id=comp_id), "div_id": div_id}
+
+
+def _divisions(rows):
+    return sorted((r["name"], r["division"], len(r["match_results"])) for r in rows)
+
+
+def test_same_division_name_of_different_firearms_is_not_merged():
+    rows = build_standings([
+        _gun_match(1, 3, _gun("A", "10")),
+        _gun_match(2, 1, _gun("A", "1")),
+    ])
+
+    assert _divisions(rows) == [("A", "Open (broń 1)", 1), ("A", "Open (shotgun)", 1)]
+    assert [r["division_rank"] for r in rows] == [1, 1]
+
+
+def test_old_import_without_firearm_is_not_split_from_new_one():
+    rows = build_standings([
+        _gun_match(1, None, _gun("A", "10")),
+        _gun_match(2, 3, _gun("A", "10")),
+    ])
+
+    assert _divisions(rows) == [("A", "Open", 2)]
+
+
+def test_old_import_joins_firearm_with_the_same_div_id():
+    rows = build_standings([
+        _gun_match(1, None, _gun("A", "10")),
+        _gun_match(2, 3, _gun("A", "10")),
+        _gun_match(3, 1, _gun("B", "1")),
+    ])
+
+    assert _divisions(rows) == [("A", "Open (shotgun)", 2), ("B", "Open (broń 1)", 1)]
+
+
+def test_revolver_and_rewolwer_are_one_division_when_both_present():
+    rows = build_standings([
+        _gun_match(1, 3, _gun("A", "9", "Revolver")),
+        _gun_match(2, 3, _gun("A", "9", "Rewolwer")),
+    ])
+
+    assert _divisions(rows) == [("A", "Rewolwer", 2)]
+    # Sama nazwa "Revolver" zostaje bez zmian — mapowania jej używają
+    assert build_standings([_gun_match(1, 3, _gun("A", "9", "Revolver"))])[0]["division"] == "Revolver"
+
+
+@pytest.mark.parametrize("attribute, expected", [(" FirearmId='3'", 3), ("", None)])
+def test_import_stores_firearm_id(client, tmp_path, attribute, expected):
+    from app import _prepare
+
+    files = winmss_files()
+    files["THEMATCH.XML"] = files["THEMATCH.XML"].replace(
+        b"MatchLevel='1'", b"MatchLevel='1'" + attribute.encode()
+    )
+    cab = tmp_path / "m.cab"
+    cab.write_bytes(build_cab(files))
+
+    match_id = db.save_match(_prepare(str(cab)))
+
+    stored = client.get(f"/api/matches/{match_id}").get_json()
+    assert stored["match"].get("firearm_id") == expected
+    jsonschema.Draft202012Validator(
+        MATCH_SCHEMA["properties"]["match"]
+    ).validate({k: v for k, v in stored["match"].items() if k != "id"})

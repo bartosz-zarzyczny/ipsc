@@ -11,6 +11,13 @@ from __future__ import annotations
 # Sumy procentów to liczby zmiennoprzecinkowe — remis porównujemy po zaokrągleniu.
 _TIE_DIGITS = 6
 
+# Nazwy broni dla FirearmId sprawdzonych na plikach WinMSS. Innych nie zgadujemy.
+_FIREARM_LABELS = {3: "shotgun"}
+
+# Ta sama dywizja pod dwiema nazwami: parser daje "Revolver", lista standardowa
+# ma "Rewolwer". Scalane tylko w rankingu, w którym występują obie.
+_DIVISION_ALIASES = {"Revolver": "Rewolwer"}
+
 
 # ---------------------------------------------------------------------------
 # Punkty w dywizji (w obrębie jednych zawodów)
@@ -70,7 +77,44 @@ def _name_key(name: str) -> str:
     return " ".join(name.split()).casefold()
 
 
-def _keyed_competitors(competitors: list[dict]):
+def _division_labels(matches: list[dict]):
+    """
+    Zwraca funkcję (zawody, zawodnik) → nazwa dywizji w rankingu.
+
+    Jeśli pod jedną nazwą spotykają się różne rodzaje broni (FirearmId), dywizje
+    dostają dopisek i nie są łączone. Start z zawodów bez FirearmId (starszy
+    import) dołącza do tej broni, w której występuje ten sam DivId; gdy nie da
+    się tego rozstrzygnąć, zostaje pod samą nazwą.
+    """
+    names = {c["division"] for m in matches for c in m["competitors"]}
+    aliases = {a: b for a, b in _DIVISION_ALIASES.items() if a in names and b in names}
+
+    firearms: dict[str, dict[int, set]] = {}  # nazwa → FirearmId → DivId
+    for match in matches:
+        firearm = match["match"].get("firearm_id")
+        if firearm is None:
+            continue
+        for comp in match["competitors"]:
+            name = aliases.get(comp["division"], comp["division"])
+            firearms.setdefault(name, {}).setdefault(firearm, set()).add(comp.get("div_id"))
+
+    def label(match: dict, comp: dict) -> str:
+        name = aliases.get(comp["division"], comp["division"])
+        known = firearms.get(name, {})
+        if len(known) < 2:
+            return name
+        firearm = match["match"].get("firearm_id")
+        if firearm is None:
+            candidates = [f for f, div_ids in known.items() if comp.get("div_id") in div_ids]
+            if len(candidates) != 1:
+                return name
+            firearm = candidates[0]
+        return f"{name} ({_FIREARM_LABELS.get(firearm, f'broń {firearm}')})"
+
+    return label
+
+
+def _keyed_competitors(competitors: list[dict], division_of):
     """
     Zwraca pary (klucz, zawodnik). WinMSS nie daje stałego identyfikatora, więc
     klucz to nazwisko + dywizja. Dwie osoby o tym samym kluczu w jednych
@@ -82,7 +126,7 @@ def _keyed_competitors(competitors: list[dict]):
     )
     seen: dict[tuple, int] = {}
     for comp in ordered:
-        base = (_name_key(comp["name"]), comp["division"])
+        base = (_name_key(comp["name"]), division_of(comp))
         seen[base] = seen.get(base, 0) + 1
         yield (*base, seen[base]), comp
 
@@ -90,25 +134,29 @@ def _keyed_competitors(competitors: list[dict]):
 def _merge_competitors(matches: list[dict]) -> list[dict]:
     """Łączy wyniki tych samych zawodników z kolejnych zawodów."""
     merged: dict[tuple, dict] = {}
+    label = _division_labels(matches)
     for match in matches:
         match_id = match["match"]["id"]
         multiplier = match["match"].get("multiplier")
         if multiplier is None:
             multiplier = 1.0
 
+        def division_of(comp, match=match):
+            return label(match, comp)
+
         best_in_div: dict[str, float] = {}
         for comp in match["competitors"]:
             if not comp["is_disq"]:
-                division = comp["division"]
+                division = division_of(comp)
                 best_in_div[division] = max(
                     best_in_div.get(division, 0.0), comp["total_points_in_division"]
                 )
 
-        for key, comp in _keyed_competitors(match["competitors"]):
+        for key, comp in _keyed_competitors(match["competitors"], division_of):
             row = merged.setdefault(key, {
                 "comp_id": comp.get("comp_id"),
                 "name": comp["name"],
-                "division": comp["division"],
+                "division": key[1],
                 "category": "",
                 "female": bool(comp.get("female")),
                 "categories": [],
@@ -120,7 +168,7 @@ def _merge_competitors(matches: list[dict]) -> list[dict]:
                 if category not in row["categories"]:
                     row["categories"].append(category)
 
-            best = best_in_div.get(comp["division"], 0.0)
+            best = best_in_div.get(key[1], 0.0)
             is_disq = bool(comp["is_disq"])
             points = 0.0 if is_disq else comp["total_points_in_division"]
             row["match_results"].append({

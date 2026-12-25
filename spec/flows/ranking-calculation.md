@@ -96,6 +96,13 @@ pokazuje i eksportuje to, co zwróci serwer.
    oraz dywizja po mapowaniu. Imiennicy w jednych zawodach to osobne pozycje; między
    zawodami są parowani po kategorii, płci i numerze — to przybliżenie, bo WinMSS
    nie daje stałego identyfikatora.
+   **Rodzaj broni:** import zapisuje `match.firearm_id` (`FirearmId` z `THEMATCH.XML`).
+   Gdy w rankingu ta sama nazwa dywizji występuje dla różnych rodzajów broni, dywizje
+   są rozdzielane i dostają dopisek („Open (shotgun)”, „Open (broń N)”). Starty bez
+   `firearm_id` (starsze importy) dołączają do broni, w której występuje ten sam `DivId`,
+   a gdy to niejednoznaczne — zostają pod samą nazwą. Przy jednym rodzaju broni nazwy
+   się nie zmieniają. „Revolver” i „Rewolwer” obecne w jednym rankingu to jedna
+   dywizja „Rewolwer”.
 2. **Procent w zawodach:** `total_points_in_division / najlepszy w dywizji × 100`,
    następnie × mnożnik zawodów (0 jest poprawną wartością).
 3. **Suma:** N najlepszych wyników (`top_matches_count`, 0 = wszystkie).
