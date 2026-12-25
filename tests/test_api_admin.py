@@ -12,33 +12,13 @@ Pokrycie:
 """
 import json
 import pytest
-import jsonschema
-import pathlib
+
+from schema_validation import validate as _validate
 
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-SCHEMAS_DIR = pathlib.Path(__file__).parent.parent / "spec" / "schemas"
-
-
-def _validate(data, schema_name: str):
-    schema = json.loads((SCHEMAS_DIR / schema_name).read_text())
-    store = {}
-    for p in SCHEMAS_DIR.glob("*.json"):
-        s = json.loads(p.read_text())
-        store[s["$id"]] = s
-    resolver = jsonschema.RefResolver(
-        base_uri=f"file://{SCHEMAS_DIR}/",
-        referrer=schema,
-        store={f"file://{SCHEMAS_DIR}/{k}": v for k, v in store.items()},
-    )
-    errors = list(jsonschema.Draft202012Validator(schema, resolver=resolver).iter_errors(data))
-    assert not errors, f"Schema '{schema_name}' błędy:\n" + "\n".join(
-        f"  {e.json_path}: {e.message}" for e in errors
-    )
-
 
 SAMPLE_MATCH = {
     "match": {"name": "Admin Test Match", "date": "2026-03-01", "level": 2},
@@ -319,9 +299,8 @@ class TestStandardDivisionsApi:
 
     def test_each_division_conforms_to_schema(self, admin_client):
         data = admin_client.get("/admin/api/standard-divisions").get_json()
-        schema = json.loads((SCHEMAS_DIR / "division.json").read_text())
         for div in data["standard_divisions"]:
-            jsonschema.validate(div, schema)
+            _validate(div, "division.json")
 
     def test_add_division_returns_ok(self, admin_client):
         r = admin_client.post(

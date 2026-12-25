@@ -3,43 +3,12 @@ test_api_public.py — testy kontraktowe publicznych endpointów API
 
 Weryfikuje że:
   - kształt odpowiedzi jest zgodny ze spec/schemas/match.json i ranking.json
-  - kody HTTP są poprawne (200, 404)
+  - kody HTTP są poprawne (200, 400, 404)
   - endpointy są dostępne bez autentykacji
 """
-import json
 import pytest
-import jsonschema
-import pathlib
 
-
-# ---------------------------------------------------------------------------
-# Helpers — walidacja JSON Schema
-# ---------------------------------------------------------------------------
-
-SCHEMAS_DIR = pathlib.Path(__file__).parent.parent / "spec" / "schemas"
-
-def _load_schema(name: str) -> dict:
-    return json.loads((SCHEMAS_DIR / name).read_text())
-
-
-def _validate(data, schema_name: str):
-    """Waliduje dane względem schematu. Rzuca AssertionError przy błędzie."""
-    schema = _load_schema(schema_name)
-    # Budujemy resolver dla $ref między plikami schematów
-    store = {}
-    for p in SCHEMAS_DIR.glob("*.json"):
-        s = json.loads(p.read_text())
-        store[s["$id"]] = s
-    resolver = jsonschema.RefResolver(
-        base_uri=f"file://{SCHEMAS_DIR}/",
-        referrer=schema,
-        store={f"file://{SCHEMAS_DIR}/{k}": v for k, v in store.items()},
-    )
-    validator = jsonschema.Draft202012Validator(schema, resolver=resolver)
-    errors = list(validator.iter_errors(data))
-    assert not errors, f"Schema '{schema_name}' błędy:\n" + "\n".join(
-        f"  {e.json_path}: {e.message}" for e in errors
-    )
+from schema_validation import validate as _validate
 
 
 # ---------------------------------------------------------------------------
@@ -205,6 +174,17 @@ class TestGetRanking:
     def test_match_ids_list_correct(self, client, seeded_ranking_id, seeded_match_id):
         data = client.get(f"/api/rankings/{seeded_ranking_id}").get_json()
         assert seeded_match_id in data["match_ids"]
+
+
+@pytest.mark.parametrize("url", [
+    "/api/matches/{}", "/api/rankings/{}", "/api/rankings/{}/standings",
+])
+def test_id_out_of_range_returns_documented_400(client, url):
+    """Liczba spoza zakresu SQLite: 400 (opisane w openapi.yaml), nie 500."""
+    r = client.get(url.format(2 ** 63))
+
+    assert r.status_code == 400
+    _validate(r.get_json(), "error.json")
 
 
 # ---------------------------------------------------------------------------
