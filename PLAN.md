@@ -128,7 +128,7 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
   - Poprawka: wartości tekstowe zaczynające się od `= + - @` poprzedzać apostrofem.
 
 - [x] **P1.12 Skrypty z CDN bez SRI** 🔍
-  - **Zrobione:** `integrity`/`crossorigin` (skróty z pobranych plików, zgodne z publikowanymi przez CDN), CSP, `X-Frame-Options`, `nosniff`, `Referrer-Policy`. CSP dopuszcza `'unsafe-inline'` (skrypty w szablonach) — do usunięcia po P3.6.
+  - **Zrobione:** `integrity`/`crossorigin` (skróty z pobranych plików, zgodne z publikowanymi przez CDN), CSP, `X-Frame-Options`, `nosniff`, `Referrer-Policy`. `'unsafe-inline'` w `script-src` usunięte przy P3.6.
   - Gdzie: szablony HTML (Bootstrap, Bootstrap Icons, html2pdf). Dodać `integrity` i `crossorigin` albo serwować lokalnie; rozważyć nagłówki CSP i `X-Frame-Options`.
 
 ---
@@ -185,7 +185,7 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
 
 - [x] **P2.11 Montowanie `./WinMSS.cab`** 🔍
   - Gdy pliku brak, Docker tworzy katalog o tej nazwie. Usunąć montowanie albo przenieść je do opcjonalnego pliku override.
-  - **Zrobione:** montowanie usunięte; opcjonalne w `docker-compose.override.example.yml` (brak pliku to błąd, nie pusty katalog). `data/` i `*.cab` wykluczone z kontekstu budowania. Niesprawdzone z Dockerem.
+  - **Zrobione:** montowanie usunięte; plik override dodany wtedy usunięto przy P3.2 razem z endpointami, które z niego korzystały. `data/` i `*.cab` wykluczone z kontekstu budowania. Niesprawdzone z Dockerem.
 
 - [x] **P2.12 Start na Windows** ✅
   - `print("✓ …")` wywraca aplikację przy przekierowanym wyjściu (cp1250/cp1252). Użyć `logging` i znaków ASCII lub wymusić UTF-8.
@@ -198,26 +198,33 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
 
 ### Kod
 
-- [ ] **P3.1** Używać `_error_response()` zgodnie z [ADR 004](spec/adr/004-error-contracts.md) — funkcja w [app.py](app.py#L131) nie jest nigdzie wywoływana. 🔍
-- [ ] **P3.2** Endpointy nieużywane przez szablony: `/api/set-language`, `/api/translations`, `/api/analyze`, `/api/analyze-local`, `/api/check-local`. Usunąć albo udokumentować zewnętrzne użycie. 🔍
-- [ ] **P3.3** Zduplikowane pola `csrf_token` w [templates/admin.html](templates/admin.html). 🔍
-- [ ] **P3.4** Lista domyślnych dywizji powtórzona w [app.py](app.py#L88) i [tests/conftest.py](tests/conftest.py) — jedno źródło. 🔍
-- [ ] **P3.5** `print()` zamiast `logging`; importy wewnątrz funkcji (`re`, `json`, `os`, `hashlib`). 🔍
-- [ ] **P3.6** Rozdzielić duże pliki: JS z [templates/index.html](templates/index.html) i [templates/admin.html](templates/admin.html) do `static/`, trasy z `app.py` do blueprintów, `_prepare()` do osobnego modułu. 🔍
+- [x] **P3.1** Używać `_error_response()` zgodnie z [ADR 004](spec/adr/004-error-contracts.md) — funkcja w [app.py](app.py#L131) nie jest nigdzie wywoływana. 🔍
+  - **Zrobione:** wszystkie błędy JSON idą przez `_error_response()` (teraz w `routes/common.py`) i mają `code` (`not_found`, `auth_required` dopisane tam, gdzie go brakowało). Strony HTML błędów z CSRF i limitu logowania bez zmian.
+- [x] **P3.2** Endpointy nieużywane przez szablony: `/api/set-language`, `/api/translations`, `/api/analyze`, `/api/analyze-local`, `/api/check-local`. Usunąć albo udokumentować zewnętrzne użycie. 🔍
+  - **Zrobione:** usunięte wszystkie pięć (z `openapi.yaml`, testami i `docker-compose.override.example.yml`, który służył tylko do dwóch z nich). Nic w repozytorium od nich nie zależało; tłumaczenia są pod `/static/i18n/{lang}.json`, import przez `/admin/upload`. `/api/analyze-local` zapisywał zawody żądaniem GET, bez ochrony CSRF. Zewnętrznych użytkowników nie da się sprawdzić — jeśli ktoś używał tych adresów, dostanie 404.
+- [x] **P3.3** Zduplikowane pola `csrf_token` w [templates/admin.html](templates/admin.html). 🔍
+  - **Zrobione:** po jednym polu w każdym formularzu.
+- [x] **P3.4** Lista domyślnych dywizji powtórzona w [app.py](app.py#L88) i [tests/conftest.py](tests/conftest.py) — jedno źródło. 🔍
+  - **Zrobione:** `DEFAULT_DIVISIONS` w `database.py`, używane przez aplikację i testy.
+- [x] **P3.5** `print()` zamiast `logging`; importy wewnątrz funkcji (`re`, `json`, `os`, `hashlib`). 🔍
+  - **Zrobione:** importy na początku modułów; `print()` został tylko w `winmss_results.py`, gdzie jest wynikiem programu CLI.
+- [x] **P3.6** Rozdzielić duże pliki: JS z [templates/index.html](templates/index.html) i [templates/admin.html](templates/admin.html) do `static/`, trasy z `app.py` do blueprintów, `_prepare()` do osobnego modułu. 🔍
+  - **Zrobione:** JS w `static/js/`, trasy w blueprintach `routes/` (adresy bez zmian), przetwarzanie `.cab` w `match_import.py` (`prepare_match()`). `script-src` nie ma już `'unsafe-inline'` (`style-src` nadal je ma — style są w szablonach i atrybutach). Widoki, CSV, PDF i akcje panelu przeszły w Edge bez błędów w konsoli; teksty tabel i CSV takie same jak przed zmianami. CSS został w szablonach.
 - [ ] **P3.7** Wycofać obsługę starych hashy SHA-256 po migracji wszystkich instancji ([ADR 003](spec/adr/003-auth-strategy.md)). 🔍
+  - **Częściowo:** obsługa starych hashy zostaje — nie wiadomo, czy wszystkie instancje przeszły na PBKDF2, a usunięcie zablokowałoby logowanie. Panel (zakładka „Użytkownicy”) pokazuje konta, które jeszcze mają stary hash, a aktualizacja przy logowaniu trafia do logu. Gdy na żadnej instancji nie ma ostrzeżenia, można usunąć obsługę SHA-256 z `verify_user()`.
 
 ### Testy i CI
 
 - [x] **P3.8** Testy `_prepare()`, `extract_cab()`, `load_data()` na małym syntetycznym `.cab`. Pokrycie dziś: `app.py` 50%, parser 44%. ✅
+  - **Zrobione:** `tests/test_pipeline.py` (rozpakowanie, `prepare_match()`, CLI) oraz wcześniejsze testy w `tests/test_p2_fixes.py`; parser ma 96% pokrycia. Ścieżka z `cabextract` uruchomi się dopiero w CI (na tym komputerze testy używają `expand.exe`).
 - [x] **P3.9** Testy logiki rankingu (po P0.9 w Pythonie) — `tests/test_ranking.py`. ✅
 - [x] **P3.10** Wykluczyć `tests/` z pomiaru pokrycia i ustawić próg dla kodu produkcyjnego ([ci.yml](.github/workflows/ci.yml)). 🔍
+  - **Zrobione:** `.coveragerc` wyklucza `tests/`, próg 85% (dziś 91,7% na Windows). CI na Linuksie jeszcze nie uruchomione.
 - [x] **P3.11** Schemathesis ma `|| true` i `continue-on-error` — zdecydować, czy ma blokować. 🔍
+  - **Zrobione:** blokuje CI. Tryb deterministyczny, tylko publiczne endpointy (5 z 33), sprawdzane kody, schematy i błędy 500. Wykryty brak odpowiedzi 400 w `openapi.yaml` uzupełniony; lokalnie przechodzi 289/289. Endpointy administratora nie są fuzzowane (wymagają sesji).
 - [x] **P3.12** Zastąpić przestarzały `jsonschema.RefResolver`. ✅
-- [x] **P3.13** `flask[testing]` w [requirements-dev.txt](requirements-dev.txt) to nieistniejący dodatek — usunąć. 🔍
-  - **Zrobione:** `tests/test_pipeline.py` (rozpakowanie, `_prepare()`, CLI) oraz wcześniejsze testy w `tests/test_p2_fixes.py`; parser ma 96% pokrycia. Ścieżka z `cabextract` uruchomi się dopiero w CI (na tym komputerze testy używają `expand.exe`).
-  - **Zrobione:** `.coveragerc` wyklucza `tests/`, próg 85% (dziś 89,6% na Windows). CI na Linuksie jeszcze nie uruchomione.
-  - **Zrobione:** blokuje CI. Tryb deterministyczny, tylko publiczne endpointy (8 z 38), sprawdzane kody, schematy i błędy 500. Wykryty brak odpowiedzi 400 w `openapi.yaml` uzupełniony; lokalnie przechodzi 394/394. Endpointy administratora nie są fuzzowane (wymagają sesji).
   - **Zrobione:** biblioteka `referencing` we wspólnym `tests/schema_validation.py`.
+- [x] **P3.13** `flask[testing]` w [requirements-dev.txt](requirements-dev.txt) to nieistniejący dodatek — usunąć. 🔍
   - **Zrobione:** usunięte.
 
 ### Dokumentacja
