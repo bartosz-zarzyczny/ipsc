@@ -41,6 +41,7 @@ from database import (
     add_user,
     verify_user,
     list_users,
+    list_legacy_hash_users,
     delete_user,
     change_password,
     list_rankings,
@@ -510,6 +511,7 @@ def admin_panel():
         "admin.html",
         matches=matches,
         users=users,
+        legacy_hash_users=list_legacy_hash_users(),
         rankings=rankings,
         editing_ranking=editing_ranking,
     )

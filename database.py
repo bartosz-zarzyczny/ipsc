@@ -700,6 +700,7 @@ def verify_user(username: str, raw_password: str) -> int | None:
                 "UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?",
                 (new_hash, user_id, stored_hash),
             )
+        logger.info("Hasło użytkownika id=%s przeniesione ze starego SHA-256 na PBKDF2", user_id)
         return user_id
     return None
 
@@ -723,6 +724,19 @@ def list_users() -> list[dict]:
             "SELECT id, username, created_at FROM users ORDER BY username"
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+def list_legacy_hash_users() -> list[str]:
+    """
+    Loginy kont, których hasło ma jeszcze stary skrót SHA-256 (bez „:”). Taki skrót
+    zamienia się na PBKDF2 przy logowaniu; gdy lista jest pusta na wszystkich
+    instancjach, obsługę starego formatu można usunąć (ADR 003).
+    """
+    with _db() as conn:
+        rows = conn.execute(
+            "SELECT username FROM users WHERE instr(password_hash, ':') = 0 ORDER BY username"
+        ).fetchall()
+    return [r["username"] for r in rows]
 
 
 def delete_user(user_id: int) -> bool:

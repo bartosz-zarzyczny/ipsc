@@ -1,4 +1,5 @@
 """Testy zabezpieczeń (PLAN.md P1)."""
+import hashlib
 import re
 from pathlib import Path
 
@@ -297,3 +298,28 @@ def test_security_headers(client, path):
     assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
     assert headers["X-Frame-Options"] == "DENY"
     assert headers["X-Content-Type-Options"] == "nosniff"
+
+
+# --- P3.7 -------------------------------------------------------------------
+
+def _set_legacy_hash(user_id, password):
+    conn = db.get_db()
+    conn.execute("UPDATE users SET password_hash = ? WHERE id = ?",
+                 (hashlib.sha256(password.encode()).hexdigest(), user_id))
+    conn.commit()
+    conn.close()
+
+
+def test_admin_sees_accounts_with_legacy_hash_until_they_log_in(admin_client, app, no_login_limit, caplog):
+    old = db.add_user("stare_konto", "haslo-testowe")
+    _set_legacy_hash(old, "haslo-testowe")
+    assert db.list_legacy_hash_users() == ["stare_konto"]
+    assert 'id="legacyHashWarning"' in admin_client.get("/admin").get_data(as_text=True)
+
+    with caplog.at_level("INFO", logger="database"):
+        assert _is_logged_in(_login(app, "stare_konto", "haslo-testowe"))
+
+    assert f"id={old} przeniesione" in caplog.text
+    assert "haslo-testowe" not in caplog.text
+    assert db.list_legacy_hash_users() == []
+    assert 'id="legacyHashWarning"' not in admin_client.get("/admin").get_data(as_text=True)
