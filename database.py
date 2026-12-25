@@ -12,6 +12,7 @@ import re
 import secrets
 import sqlite3
 import uuid
+from contextlib import contextmanager
 from datetime import datetime
 from werkzeug.security import generate_password_hash, check_password_hash
 
@@ -56,226 +57,287 @@ DB_PATH = os.path.join(DATA_DIR, f"{INSTANCE_ID}.db")
 
 def get_db() -> sqlite3.Connection:
     conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA foreign_keys=ON")
+    try:
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA foreign_keys=ON")
+    except Exception:
+        conn.close()
+        raise
     return conn
 
 
+@contextmanager
+def _db(write: bool = False):
+    """
+    Połączenie zamykane zawsze: commit po udanym bloku, rollback po wyjątku.
+
+    `write=True` rozpoczyna transakcję od `BEGIN IMMEDIATE`, więc odczyt i
+    następujący po nim zapis nie przeplatają się z innym zapisującym.
+    """
+    conn = get_db()
+    try:
+        if write:
+            conn.execute("BEGIN IMMEDIATE")
+        yield conn
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Schemat i migracje
+# ---------------------------------------------------------------------------
+
+# Wersja zapisywana w `PRAGMA user_version`. Bazy sprzed wersjonowania mają 0.
+# Nowa zmiana schematu: podnieść numer i dopisać krok w `init_db()`.
+SCHEMA_VERSION = 1
+
+_TABLES = (
+    """
+    CREATE TABLE IF NOT EXISTS users (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        username    TEXT    UNIQUE NOT NULL,
+        password_hash TEXT NOT NULL,
+        created_at  TEXT    NOT NULL DEFAULT (datetime('now'))
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS matches (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        name        TEXT    NOT NULL,
+        date        TEXT,
+        level       INTEGER DEFAULT 1,
+        multiplier  REAL    DEFAULT 1.0,
+        created_at  TEXT    NOT NULL DEFAULT (datetime('now')),
+        data_json   TEXT    NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS rankings (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        name        TEXT    UNIQUE NOT NULL,
+        top_matches_count INTEGER DEFAULT 0,
+        created_at  TEXT    NOT NULL DEFAULT (datetime('now')),
+        updated_at  TEXT    NOT NULL DEFAULT (datetime('now'))
+    )
+    """,
+    # Powiązanie rankingów z zawodami (grupy rankingowe)
+    """
+    CREATE TABLE IF NOT EXISTS ranking_matches (
+        ranking_id  INTEGER NOT NULL,
+        match_id    INTEGER NOT NULL,
+        created_at  TEXT    NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (ranking_id, match_id),
+        FOREIGN KEY (ranking_id) REFERENCES rankings(id) ON DELETE RESTRICT,
+        FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS standard_divisions (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE,
+        description TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+    """,
+)
+
+# Mapowanie dywizji per zawody
+_DIVISION_MAPPINGS_TABLE = """
+    CREATE TABLE IF NOT EXISTS division_mappings (
+        match_id INTEGER NOT NULL,
+        source_division TEXT NOT NULL,
+        mapped_division_id INTEGER,
+        color TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (match_id, source_division),
+        FOREIGN KEY (mapped_division_id) REFERENCES standard_divisions(id),
+        FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE
+    )
+"""
+
+
+def _columns(conn: sqlite3.Connection, table: str) -> dict:
+    """Kolumny tabeli; pusty słownik, gdy tabela nie istnieje."""
+    return {row["name"]: row for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+
+def _copy_mappings(conn: sqlite3.Connection, source: str) -> None:
+    """
+    Przenosi wiersze ze starej tabeli mapowań. Istniejące już mapowania (nowsze)
+    mają pierwszeństwo.
+    """
+    columns = _columns(conn, source)
+    color = "old.color" if "color" in columns else "NULL"
+    values = f"NULLIF(old.mapped_division_id, 0), {color}, old.created_at, old.updated_at"
+    target = ("INSERT OR IGNORE INTO division_mappings "
+              "(match_id, source_division, mapped_division_id, color, created_at, updated_at)")
+
+    if "match_id" in columns:
+        conn.execute(f"{target} SELECT old.match_id, old.source_division, {values} FROM {source} AS old")
+        conn.execute(f"DROP TABLE {source}")
+        return
+
+    # Najstarszy schemat: mapowanie globalne — obowiązuje we wszystkich zawodach,
+    # w których występuje dana dywizja. Oryginał zostaje jako kopia zapasowa.
+    conn.execute(f"""
+        {target}
+        SELECT DISTINCT m.id, old.source_division, {values}
+        FROM {source} AS old, matches AS m, json_each(m.data_json, '$.competitors') AS c
+        WHERE json_extract(c.value, '$.division') = old.source_division
+    """)
+    conn.execute(f"ALTER TABLE {source} RENAME TO {source}_global_backup")
+
+
+def _migrate_to_v1(conn: sqlite3.Connection) -> None:
+    """Tworzy brakujące tabele i doprowadza do porządku bazy sprzed wersjonowania."""
+    for statement in _TABLES:
+        conn.execute(statement)
+
+    if "top_matches_count" not in _columns(conn, "rankings"):
+        conn.execute("ALTER TABLE rankings ADD COLUMN top_matches_count INTEGER DEFAULT 0")
+    if "multiplier" not in _columns(conn, "matches"):
+        conn.execute("ALTER TABLE matches ADD COLUMN multiplier REAL DEFAULT 1.0")
+
+    current = _columns(conn, "division_mappings")
+    if current:
+        if "match_id" not in current or current["mapped_division_id"]["notnull"]:
+            conn.execute("ALTER TABLE division_mappings RENAME TO division_mappings_old")
+        elif "color" not in current:
+            conn.execute("ALTER TABLE division_mappings ADD COLUMN color TEXT")
+    conn.execute(_DIVISION_MAPPINGS_TABLE)
+
+    # `_legacy` istnieje tylko po przerwanej wcześniejszej migracji — zawiera
+    # dane, których nie ma w nowej tabeli, więc nie wolno jej po prostu usunąć.
+    for source in ("division_mappings_old", "division_mappings_legacy"):
+        if _columns(conn, source):
+            _copy_mappings(conn, source)
+
+
 def init_db() -> None:
-    """Create tables if they don't exist."""
+    """Create tables if they don't exist and migrate older schemas."""
     try:
         conn = get_db()
-        
-        # Utwórz tabelę users
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS users (
-                id          INTEGER PRIMARY KEY AUTOINCREMENT,
-                username    TEXT    UNIQUE NOT NULL,
-                password_hash TEXT NOT NULL,
-                created_at  TEXT    NOT NULL DEFAULT (datetime('now'))
-            )
-        """)
-        
-        # Utwórz tabelę matches
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS matches (
-                id          INTEGER PRIMARY KEY AUTOINCREMENT,
-                name        TEXT    NOT NULL,
-                date        TEXT,
-                level       INTEGER DEFAULT 1,
-                multiplier  REAL    DEFAULT 1.0,
-                created_at  TEXT    NOT NULL DEFAULT (datetime('now')),
-                data_json   TEXT    NOT NULL
-            )
-        """)
-
-        # Utwórz tabelę rankings
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS rankings (
-                id          INTEGER PRIMARY KEY AUTOINCREMENT,
-                name        TEXT    UNIQUE NOT NULL,
-                top_matches_count INTEGER DEFAULT 0,
-                created_at  TEXT    NOT NULL DEFAULT (datetime('now')),
-                updated_at  TEXT    NOT NULL DEFAULT (datetime('now'))
-            )
-        """)
-
-        # Powiązanie rankingów z zawodami (grupy rankingowe)
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS ranking_matches (
-                ranking_id  INTEGER NOT NULL,
-                match_id    INTEGER NOT NULL,
-                created_at  TEXT    NOT NULL DEFAULT (datetime('now')),
-                PRIMARY KEY (ranking_id, match_id),
-                FOREIGN KEY (ranking_id) REFERENCES rankings(id) ON DELETE RESTRICT,
-                FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE
-            )
-        """)
-
-        # Tabela mapowania dywizji (mapowanie między dywizjami z importu a standardowymi)
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS standard_divisions (
-                id INTEGER PRIMARY KEY,
-                name TEXT NOT NULL UNIQUE,
-                description TEXT,
-                created_at TEXT NOT NULL DEFAULT (datetime('now')),
-                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-            )
-        """)
-        
-        # Tabela mapowania dywizji per zawody.
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS division_mappings (
-                match_id INTEGER NOT NULL,
-                source_division TEXT NOT NULL,
-                mapped_division_id INTEGER,
-                color TEXT,
-                created_at TEXT NOT NULL DEFAULT (datetime('now')),
-                updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-                PRIMARY KEY (match_id, source_division),
-                FOREIGN KEY (mapped_division_id) REFERENCES standard_divisions(id),
-                FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE
-            )
-        """)
-
-        division_mapping_columns = {
-            row["name"] for row in conn.execute("PRAGMA table_info(division_mappings)").fetchall()
-        }
-
-        # Ensure intermediate migration table is not already present
-        conn.execute("DROP TABLE IF EXISTS division_mappings_legacy")
-
-        # If table existed from old version and didn't have match_id, rebuild once.
-        if "match_id" not in division_mapping_columns:
-            conn.execute("ALTER TABLE division_mappings RENAME TO division_mappings_legacy")
-            conn.execute("""
-                CREATE TABLE division_mappings (
-                    match_id INTEGER NOT NULL,
-                    source_division TEXT NOT NULL,
-                    mapped_division_id INTEGER,
-                    color TEXT,
-                    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-                    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-                    PRIMARY KEY (match_id, source_division),
-                    FOREIGN KEY (mapped_division_id) REFERENCES standard_divisions(id),
-                    FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE
-                )
-            """)
-            conn.execute("""
-                INSERT INTO division_mappings (match_id, source_division, mapped_division_id, color, created_at, updated_at)
-                SELECT match_id, source_division, NULLIF(mapped_division_id, 0), color, created_at, updated_at
-                FROM division_mappings_legacy
-            """)
-            conn.execute("DROP TABLE division_mappings_legacy")
-
-        else:
-            # Migrate from old notnull mapped_division_id to nullable.
-            dm_info = conn.execute("PRAGMA table_info(division_mappings)").fetchall()
-            mapped_info = next((c for c in dm_info if c["name"] == "mapped_division_id"), None)
-            if mapped_info and mapped_info["notnull"] == 1:
-                conn.execute("ALTER TABLE division_mappings RENAME TO division_mappings_legacy")
-                conn.execute("""
-                    CREATE TABLE division_mappings (
-                        match_id INTEGER NOT NULL,
-                        source_division TEXT NOT NULL,
-                        mapped_division_id INTEGER,
-                        color TEXT,
-                        created_at TEXT NOT NULL DEFAULT (datetime('now')),
-                        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-                        PRIMARY KEY (match_id, source_division),
-                        FOREIGN KEY (mapped_division_id) REFERENCES standard_divisions(id),
-                        FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE
-                    )
-                """)
-                conn.execute("""
-                    INSERT INTO division_mappings (match_id, source_division, mapped_division_id, color, created_at, updated_at)
-                    SELECT match_id, source_division, NULLIF(mapped_division_id, 0), color, created_at, updated_at
-                    FROM division_mappings_legacy
-                """)
-                conn.execute("DROP TABLE division_mappings_legacy")
-        
-        # Migrate: dodaj kolumnę top_matches_count jeśli nie istnieje
         try:
-            conn.execute("ALTER TABLE rankings ADD COLUMN top_matches_count INTEGER DEFAULT 0")
-        except sqlite3.OperationalError:
-            pass  # Kolumna już istnieje
+            # Przy przebudowie tabel klucze obce muszą być wyłączone (i nie da
+            # się ich przełączyć wewnątrz transakcji).
+            conn.execute("PRAGMA foreign_keys=OFF")
+            conn.execute("BEGIN IMMEDIATE")
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            if version < 1:
+                _migrate_to_v1(conn)
+                conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
-        # Migrate: dodaj kolumnę color do division_mappings jeśli nie istnieje
-        try:
-            if 'color' not in {row['name'] for row in conn.execute('PRAGMA table_info(division_mappings)').fetchall()}:
-                conn.execute('ALTER TABLE division_mappings ADD COLUMN color TEXT')
-        except sqlite3.OperationalError:
-            pass  # Kolumna już istnieje lub tabela tymczasowo nie istnieje
-        
-        # Migrate: dodaj kolumnę multiplier jeśli nie istnieje
-        try:
-            conn.execute("ALTER TABLE matches ADD COLUMN multiplier REAL DEFAULT 1.0")
-        except sqlite3.OperationalError:
-            pass  # Kolumna już istnieje
-        
-        conn.commit()
-        conn.close()
-        
         logger.info("Baza danych zainicjalizowana: %s", DB_PATH)
-        
-        # Dodaj domyślnego użytkownika jeśli baza jest nowa
-        if not list_users():
-            random_password = secrets.token_urlsafe(16)
-            add_user("admin", raw_password=random_password)
+
+        # Dodaj domyślnego użytkownika jeśli baza jest nowa. Sprawdzenie i zapis
+        # w jednej transakcji, bo kilka procesów może startować jednocześnie.
+        random_password = secrets.token_urlsafe(16)
+        pwd_hash = generate_password_hash(random_password, method="pbkdf2:sha256")
+        with _db(write=True) as conn:
+            created = conn.execute(
+                "INSERT INTO users (username, password_hash) "
+                "SELECT 'admin', ? WHERE NOT EXISTS (SELECT 1 FROM users)",
+                (pwd_hash,),
+            ).rowcount > 0
+        if created:
             # WARNING, żeby hasło było widoczne także bez konfiguracji logowania
             logger.warning(
                 "Utworzono użytkownika 'admin'. Hasło startowe: %s (zmień po pierwszym logowaniu)",
                 random_password,
             )
-    
+
     except Exception as e:
         logger.error("Błąd inicjalizacji bazy: %s", e)
         raise
 
 
-def save_match(result: dict) -> int:
-    """Save processed match result to DB. Returns match id."""
-    conn = get_db()
-    cur = conn.execute(
-        "INSERT INTO matches (name, date, level, data_json) VALUES (?, ?, ?, ?)",
-        (
-            result["match"]["name"],
-            result["match"]["date"],
-            result["match"]["level"],
-            json.dumps(result, ensure_ascii=False),
-        ),
+class MatchNotFoundError(LookupError):
+    """Nie ma zawodów o podanym id."""
+
+
+class RankingNotFoundError(LookupError):
+    """Nie ma rankingu o podanym id."""
+
+
+def _require_match(conn: sqlite3.Connection, match_id: int) -> None:
+    if conn.execute("SELECT 1 FROM matches WHERE id = ?", (match_id,)).fetchone() is None:
+        raise MatchNotFoundError(match_id)
+
+
+def _require_rankings(conn: sqlite3.Connection, ranking_ids: list[int]) -> None:
+    for ranking_id in ranking_ids:
+        if conn.execute("SELECT 1 FROM rankings WHERE id = ?", (ranking_id,)).fetchone() is None:
+            raise RankingNotFoundError(ranking_id)
+
+
+def _assign(conn: sqlite3.Connection, ranking_id: int, match_id: int) -> None:
+    conn.execute(
+        "INSERT OR IGNORE INTO ranking_matches (ranking_id, match_id) VALUES (?, ?)",
+        (ranking_id, match_id),
     )
-    match_id = cur.lastrowid
-    conn.commit()
-    conn.close()
+    conn.execute("UPDATE rankings SET updated_at = datetime('now') WHERE id = ?", (ranking_id,))
+
+
+def save_match(result: dict, ranking_id: int | None = None) -> int:
+    """
+    Save processed match result to DB. Returns match id.
+
+    Z `ranking_id` zapis i przypisanie do rankingu są jedną transakcją;
+    nieistniejący ranking → RankingNotFoundError i nic nie zostaje zapisane.
+    """
+    with _db(write=True) as conn:
+        if ranking_id is not None:
+            _require_rankings(conn, [ranking_id])
+        match_id = conn.execute(
+            "INSERT INTO matches (name, date, level, data_json) VALUES (?, ?, ?, ?)",
+            (
+                result["match"]["name"],
+                result["match"]["date"],
+                result["match"]["level"],
+                json.dumps(result, ensure_ascii=False),
+            ),
+        ).lastrowid
+        if ranking_id is not None:
+            _assign(conn, ranking_id, match_id)
     return match_id
 
 
 def list_matches() -> list[dict]:
     """Return all saved matches (without full data)."""
-    conn = get_db()
-    # Pobierz metadane zawodów z rankingami
-    rows = conn.execute(
-        """
-        SELECT
-            m.id,
-            m.name,
-            m.date,
-            m.level,
-            m.multiplier,
-            m.created_at,
-            COALESCE(GROUP_CONCAT(r.name, ' || '), '') AS ranking_names,
-            COALESCE(GROUP_CONCAT(rm.ranking_id, ','), '') AS ranking_ids_str
-        FROM matches m
-        LEFT JOIN ranking_matches rm ON rm.match_id = m.id
-        LEFT JOIN rankings r ON r.id = rm.ranking_id
-        GROUP BY m.id
-        ORDER BY m.created_at DESC
-        """
-    ).fetchall()
-    conn.close()
-    
+    with _db() as conn:
+        # Pobierz metadane zawodów z rankingami
+        rows = conn.execute(
+            """
+            SELECT
+                m.id,
+                m.name,
+                m.date,
+                m.level,
+                m.multiplier,
+                m.created_at,
+                COALESCE(GROUP_CONCAT(r.name, ' || '), '') AS ranking_names,
+                COALESCE(GROUP_CONCAT(rm.ranking_id, ','), '') AS ranking_ids_str
+            FROM matches m
+            LEFT JOIN ranking_matches rm ON rm.match_id = m.id
+            LEFT JOIN rankings r ON r.id = rm.ranking_id
+            GROUP BY m.id
+            ORDER BY m.created_at DESC
+            """
+        ).fetchall()
+
     result = []
     for r in rows:
         d = dict(r)
@@ -288,11 +350,10 @@ def list_matches() -> list[dict]:
 
 def get_match(match_id: int) -> dict | None:
     """Load a saved match by id."""
-    conn = get_db()
-    row = conn.execute(
-        "SELECT data_json, level FROM matches WHERE id = ?", (match_id,)
-    ).fetchone()
-    conn.close()
+    with _db() as conn:
+        row = conn.execute(
+            "SELECT data_json, level FROM matches WHERE id = ?", (match_id,)
+        ).fetchone()
     if row is None:
         return None
     data = json.loads(row["data_json"])
@@ -308,11 +369,10 @@ def _apply_level(data: dict, level: int | None) -> None:
 
 def get_match_with_multiplier(match_id: int) -> dict | None:
     """Load a saved match by id with multiplier metadata."""
-    conn = get_db()
-    row = conn.execute(
-        "SELECT data_json, multiplier, level FROM matches WHERE id = ?", (match_id,)
-    ).fetchone()
-    conn.close()
+    with _db() as conn:
+        row = conn.execute(
+            "SELECT data_json, multiplier, level FROM matches WHERE id = ?", (match_id,)
+        ).fetchone()
     if row is None:
         return None
     data = json.loads(row["data_json"])
@@ -323,12 +383,8 @@ def get_match_with_multiplier(match_id: int) -> dict | None:
 
 def delete_match(match_id: int) -> bool:
     """Delete a match by id. Returns True if deleted."""
-    conn = get_db()
-    cur = conn.execute("DELETE FROM matches WHERE id = ?", (match_id,))
-    conn.commit()
-    deleted = cur.rowcount > 0
-    conn.close()
-    return deleted
+    with _db(write=True) as conn:
+        return conn.execute("DELETE FROM matches WHERE id = ?", (match_id,)).rowcount > 0
 
 
 # ---------------------------------------------------------------------------
@@ -349,44 +405,40 @@ def _normalize_match_ids(match_ids: list[str] | list[int] | None) -> list[int]:
 
 def list_rankings() -> list[dict]:
     """Return all rankings with attached match counts and names."""
-    conn = get_db()
-    rows = conn.execute(
-        """
-        SELECT
-            r.id,
-            r.name,
-            r.top_matches_count,
-            r.created_at,
-            r.updated_at,
-            COUNT(rm.match_id) AS match_count,
-            COALESCE(GROUP_CONCAT(m.name, ' || '), '') AS match_names
-        FROM rankings r
-        LEFT JOIN ranking_matches rm ON rm.ranking_id = r.id
-        LEFT JOIN matches m ON m.id = rm.match_id
-        GROUP BY r.id
-        ORDER BY r.created_at DESC, r.name COLLATE NOCASE
-        """
-    ).fetchall()
-    conn.close()
+    with _db() as conn:
+        rows = conn.execute(
+            """
+            SELECT
+                r.id,
+                r.name,
+                r.top_matches_count,
+                r.created_at,
+                r.updated_at,
+                COUNT(rm.match_id) AS match_count,
+                COALESCE(GROUP_CONCAT(m.name, ' || '), '') AS match_names
+            FROM rankings r
+            LEFT JOIN ranking_matches rm ON rm.ranking_id = r.id
+            LEFT JOIN matches m ON m.id = rm.match_id
+            GROUP BY r.id
+            ORDER BY r.created_at DESC, r.name COLLATE NOCASE
+            """
+        ).fetchall()
     return [dict(r) for r in rows]
 
 
 def get_ranking(ranking_id: int) -> dict | None:
     """Load a ranking together with assigned match ids."""
-    conn = get_db()
-    ranking_row = conn.execute(
-        "SELECT id, name, top_matches_count, created_at, updated_at FROM rankings WHERE id = ?",
-        (ranking_id,),
-    ).fetchone()
-    if ranking_row is None:
-        conn.close()
-        return None
-
-    match_rows = conn.execute(
-        "SELECT match_id FROM ranking_matches WHERE ranking_id = ? ORDER BY created_at, match_id",
-        (ranking_id,),
-    ).fetchall()
-    conn.close()
+    with _db() as conn:
+        ranking_row = conn.execute(
+            "SELECT id, name, top_matches_count, created_at, updated_at FROM rankings WHERE id = ?",
+            (ranking_id,),
+        ).fetchone()
+        if ranking_row is None:
+            return None
+        match_rows = conn.execute(
+            "SELECT match_id FROM ranking_matches WHERE ranking_id = ? ORDER BY created_at, match_id",
+            (ranking_id,),
+        ).fetchall()
 
     result = dict(ranking_row)
     result["match_ids"] = [row["match_id"] for row in match_rows]
@@ -397,151 +449,122 @@ def get_ranking(ranking_id: int) -> dict | None:
 def add_ranking(name: str, match_ids: list[str] | list[int] | None = None, top_matches_count: int = 0) -> int:
     """Create a ranking and attach selected matches."""
     normalized_match_ids = _normalize_match_ids(match_ids)
-    conn = get_db()
-    cur = conn.execute("INSERT INTO rankings (name, top_matches_count) VALUES (?, ?)", (name, top_matches_count))
-    ranking_id = cur.lastrowid
-    if normalized_match_ids:
+    with _db(write=True) as conn:
+        ranking_id = conn.execute(
+            "INSERT INTO rankings (name, top_matches_count) VALUES (?, ?)", (name, top_matches_count)
+        ).lastrowid
         conn.executemany(
             "INSERT OR IGNORE INTO ranking_matches (ranking_id, match_id) VALUES (?, ?)",
             [(ranking_id, match_id) for match_id in normalized_match_ids],
         )
-    conn.execute(
-        "UPDATE rankings SET updated_at = datetime('now') WHERE id = ?",
-        (ranking_id,),
-    )
-    conn.commit()
-    conn.close()
     return ranking_id
 
 
 def update_ranking(ranking_id: int, name: str, match_ids: list[str] | list[int] | None = None, top_matches_count: int = 0) -> bool:
     """Update ranking details and replace match assignments."""
     normalized_match_ids = _normalize_match_ids(match_ids)
-    conn = get_db()
-    cur = conn.execute(
-        "UPDATE rankings SET name = ?, top_matches_count = ?, updated_at = datetime('now') WHERE id = ?",
-        (name, top_matches_count, ranking_id),
-    )
-    if cur.rowcount == 0:
-        conn.close()
-        return False
+    with _db(write=True) as conn:
+        cur = conn.execute(
+            "UPDATE rankings SET name = ?, top_matches_count = ?, updated_at = datetime('now') WHERE id = ?",
+            (name, top_matches_count, ranking_id),
+        )
+        if cur.rowcount == 0:
+            return False
 
-    conn.execute("DELETE FROM ranking_matches WHERE ranking_id = ?", (ranking_id,))
-    if normalized_match_ids:
+        conn.execute("DELETE FROM ranking_matches WHERE ranking_id = ?", (ranking_id,))
         conn.executemany(
             "INSERT OR IGNORE INTO ranking_matches (ranking_id, match_id) VALUES (?, ?)",
             [(ranking_id, match_id) for match_id in normalized_match_ids],
         )
-    conn.commit()
-    conn.close()
     return True
+
+
+def _ranking_match_count(conn: sqlite3.Connection, ranking_id: int) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) AS c FROM ranking_matches WHERE ranking_id = ?",
+        (ranking_id,),
+    ).fetchone()["c"]
 
 
 def ranking_match_count(ranking_id: int) -> int:
     """Return number of matches assigned to a ranking."""
-    conn = get_db()
-    row = conn.execute(
-        "SELECT COUNT(*) AS c FROM ranking_matches WHERE ranking_id = ?",
-        (ranking_id,),
-    ).fetchone()
-    conn.close()
-    return int(row["c"]) if row else 0
+    with _db() as conn:
+        return _ranking_match_count(conn, ranking_id)
 
 
 def delete_ranking(ranking_id: int) -> bool:
     """Delete a ranking only when it has no assigned matches."""
-    if ranking_match_count(ranking_id) > 0:
-        return False
-
-    conn = get_db()
-    cur = conn.execute("DELETE FROM rankings WHERE id = ?", (ranking_id,))
-    conn.commit()
-    deleted = cur.rowcount > 0
-    conn.close()
-    return deleted
+    with _db(write=True) as conn:
+        if _ranking_match_count(conn, ranking_id) > 0:
+            return False
+        return conn.execute("DELETE FROM rankings WHERE id = ?", (ranking_id,)).rowcount > 0
 
 
 def add_match_to_ranking(ranking_id: int, match_id: int) -> bool:
     """Add a match to a ranking. Returns True if added (or if already assigned)."""
-    conn = get_db()
     try:
-        conn.execute(
-            "INSERT OR IGNORE INTO ranking_matches (ranking_id, match_id) VALUES (?, ?)",
-            (ranking_id, match_id),
-        )
-        conn.execute(
-            "UPDATE rankings SET updated_at = datetime('now') WHERE id = ?",
-            (ranking_id,),
-        )
-        conn.commit()
+        with _db(write=True) as conn:
+            _require_match(conn, match_id)
+            _require_rankings(conn, [ranking_id])
+            _assign(conn, ranking_id, match_id)
         return True
-    except Exception:
+    except (LookupError, sqlite3.Error):
+        logger.exception("Błąd przypisania zawodów do rankingu")
         return False
-    finally:
-        conn.close()
+
+
+def _replace_rankings(conn: sqlite3.Connection, match_id: int, ranking_ids: list[int]) -> None:
+    _require_match(conn, match_id)
+    _require_rankings(conn, ranking_ids)
+    conn.execute("DELETE FROM ranking_matches WHERE match_id = ?", (match_id,))
+    for ranking_id in ranking_ids:
+        _assign(conn, ranking_id, match_id)
+
+
+def update_match(match_id: int, ranking_ids: list[str] | list[int] | None = None,
+                 multiplier: float = 1.0, level: int | None = None) -> None:
+    """
+    Zapisuje przypisania, mnożnik i (opcjonalnie) poziom w jednej transakcji.
+    MatchNotFoundError / RankingNotFoundError → nic nie jest zmieniane.
+    """
+    with _db(write=True) as conn:
+        _replace_rankings(conn, match_id, _normalize_match_ids(ranking_ids))
+        conn.execute("UPDATE matches SET multiplier = ? WHERE id = ?", (max(0.0, multiplier), match_id))
+        if level is not None:
+            conn.execute("UPDATE matches SET level = ? WHERE id = ?", (max(0, level), match_id))
 
 
 def update_match_rankings(match_id: int, ranking_ids: list[str] | list[int] | None = None) -> bool:
     """Replace all ranking assignments for a match with new ones."""
-    normalized_ranking_ids = _normalize_match_ids(ranking_ids)
-    conn = get_db()
     try:
-        # Usuń wszystkie stare przypisania tego meczu
-        conn.execute("DELETE FROM ranking_matches WHERE match_id = ?", (match_id,))
-        
-        # Dodaj nowe przypisania
-        if normalized_ranking_ids:
-            conn.executemany(
-                "INSERT OR IGNORE INTO ranking_matches (ranking_id, match_id) VALUES (?, ?)",
-                [(ranking_id, match_id) for ranking_id in normalized_ranking_ids],
-            )
-        
-        # Zaktualizuj timestamp dla wszystkich rankingów
-        for ranking_id in normalized_ranking_ids:
-            conn.execute(
-                "UPDATE rankings SET updated_at = datetime('now') WHERE id = ?",
-                (ranking_id,),
-            )
-        
-        conn.commit()
+        with _db(write=True) as conn:
+            _replace_rankings(conn, match_id, _normalize_match_ids(ranking_ids))
         return True
-    except Exception:
+    except (LookupError, sqlite3.Error):
+        logger.exception("Błąd zapisu przypisań do rankingów")
         return False
-    finally:
-        conn.close()
+
+
+def _update_match_column(match_id: int, column: str, value) -> bool:
+    """`column` pochodzi wyłącznie z kodu poniżej, nigdy od użytkownika."""
+    try:
+        with _db(write=True) as conn:
+            return conn.execute(
+                f"UPDATE matches SET {column} = ? WHERE id = ?", (value, match_id)
+            ).rowcount > 0
+    except sqlite3.Error:
+        logger.exception("Błąd aktualizacji zawodów")
+        return False
 
 
 def update_match_multiplier(match_id: int, multiplier: float = 1.0) -> bool:
     """Update multiplier for a match (used only in rankings)."""
-    conn = get_db()
-    try:
-        conn.execute(
-            "UPDATE matches SET multiplier = ? WHERE id = ?",
-            (max(0.0, multiplier), match_id),
-        )
-        conn.commit()
-        return True
-    except Exception:
-        return False
-    finally:
-        conn.close()
+    return _update_match_column(match_id, "multiplier", max(0.0, multiplier))
 
 
 def update_match_level(match_id: int, level: int = 1) -> bool:
     """Update level for a match."""
-    conn = get_db()
-    try:
-        conn.execute(
-            "UPDATE matches SET level = ? WHERE id = ?",
-            (max(0, level), match_id),
-        )
-        conn.commit()
-        return True
-    except Exception:
-        return False
-    finally:
-        conn.close()
-
+    return _update_match_column(match_id, "level", max(0, level))
 
 
 # ---------------------------------------------------------------------------
@@ -551,26 +574,21 @@ def update_match_level(match_id: int, level: int = 1) -> bool:
 def add_user(username: str, raw_password: str) -> int:
     """Add a new user. Hashes the password with PBKDF2. Returns user id."""
     pwd_hash = generate_password_hash(raw_password, method="pbkdf2:sha256")
-    conn = get_db()
-    cur = conn.execute(
-        "INSERT INTO users (username, password_hash) VALUES (?, ?)",
-        (username, pwd_hash),
-    )
-    user_id = cur.lastrowid
-    conn.commit()
-    conn.close()
-    return user_id
+    with _db(write=True) as conn:
+        return conn.execute(
+            "INSERT INTO users (username, password_hash) VALUES (?, ?)",
+            (username, pwd_hash),
+        ).lastrowid
 
 
 def verify_user(username: str, raw_password: str) -> int | None:
     """Verify username/password. Supports werkzeug hashes and legacy SHA-256.
     Auto-upgrades legacy hashes to werkzeug PBKDF2 on successful login."""
     import hmac as _hmac
-    conn = get_db()
-    row = conn.execute(
-        "SELECT id, password_hash FROM users WHERE username = ?", (username,)
-    ).fetchone()
-    conn.close()
+    with _db() as conn:
+        row = conn.execute(
+            "SELECT id, password_hash FROM users WHERE username = ?", (username,)
+        ).fetchone()
     if row is None:
         return None
     stored_hash = row["password_hash"]
@@ -586,10 +604,12 @@ def verify_user(username: str, raw_password: str) -> int | None:
     sha_hash = hashlib.sha256(raw_password.encode()).hexdigest()
     if _hmac.compare_digest(sha_hash, stored_hash):
         new_hash = generate_password_hash(raw_password, method="pbkdf2:sha256")
-        upgrade_conn = get_db()
-        upgrade_conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (new_hash, user_id))
-        upgrade_conn.commit()
-        upgrade_conn.close()
+        with _db(write=True) as conn:
+            # Tylko jeśli hasło nie zostało w międzyczasie zmienione
+            conn.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?",
+                (new_hash, user_id, stored_hash),
+            )
         return user_id
     return None
 
@@ -599,9 +619,8 @@ def get_session_token(user_id: int) -> str | None:
     Znacznik zapisywany w sesji. Zmienia się razem z hasłem, a po usunięciu
     użytkownika znika — dzięki temu stare sesje przestają działać.
     """
-    conn = get_db()
-    row = conn.execute("SELECT password_hash FROM users WHERE id = ?", (user_id,)).fetchone()
-    conn.close()
+    with _db() as conn:
+        row = conn.execute("SELECT password_hash FROM users WHERE id = ?", (user_id,)).fetchone()
     if row is None:
         return None
     return hashlib.sha256(row["password_hash"].encode()).hexdigest()
@@ -609,60 +628,52 @@ def get_session_token(user_id: int) -> str | None:
 
 def list_users() -> list[dict]:
     """Return all users (without password hashes)."""
-    conn = get_db()
-    rows = conn.execute(
-        "SELECT id, username, created_at FROM users ORDER BY username"
-    ).fetchall()
-    conn.close()
+    with _db() as conn:
+        rows = conn.execute(
+            "SELECT id, username, created_at FROM users ORDER BY username"
+        ).fetchall()
     return [dict(r) for r in rows]
 
 
 def delete_user(user_id: int) -> bool:
     """Delete a user by id. Returns True if deleted. Refuses if only 1 user."""
-    conn = get_db()
-    count = conn.execute("SELECT COUNT(*) as c FROM users").fetchone()["c"]
-    if count <= 1:
-        conn.close()
-        return False  # Prevent deleting last user
-    cur = conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
-    conn.commit()
-    deleted = cur.rowcount > 0
-    conn.close()
-    return deleted
+    with _db(write=True) as conn:
+        if conn.execute("SELECT COUNT(*) as c FROM users").fetchone()["c"] <= 1:
+            return False  # Prevent deleting last user
+        return conn.execute("DELETE FROM users WHERE id = ?", (user_id,)).rowcount > 0
 
 
 def change_password(user_id: int, raw_password: str) -> bool:
     """Change user's password. Hashes with PBKDF2. Returns True if successful."""
     pwd_hash = generate_password_hash(raw_password, method="pbkdf2:sha256")
-    conn = get_db()
-    cur = conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (pwd_hash, user_id))
-    conn.commit()
-    updated = cur.rowcount > 0
-    conn.close()
-    return updated
+    with _db(write=True) as conn:
+        cur = conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (pwd_hash, user_id))
+        return cur.rowcount > 0
 
 
 # ---------------------------------------------------------------------------
 # Competitor management
 # ---------------------------------------------------------------------------
 
+def _load_match_data(conn: sqlite3.Connection, match_id: int) -> dict | None:
+    row = conn.execute("SELECT data_json FROM matches WHERE id = ?", (match_id,)).fetchone()
+    return None if row is None else json.loads(row["data_json"])
+
+
+def _store_match_data(conn: sqlite3.Connection, match_id: int, data: dict) -> None:
+    conn.execute(
+        "UPDATE matches SET data_json = ? WHERE id = ?",
+        (json.dumps(data, ensure_ascii=False), match_id),
+    )
+
+
 def update_competitor_name(match_id: int, comp_id: str, firstname: str, lastname: str, category: str | None = None) -> bool:
     """Update competitor's first name, last name, and optionally category in a match. Returns True if successful."""
-    conn = get_db()
-    try:
-        # Pobierz dane meczu
-        row = conn.execute(
-            "SELECT data_json FROM matches WHERE id = ?", (match_id,)
-        ).fetchone()
-        
-        if row is None:
+    with _db(write=True) as conn:
+        data = _load_match_data(conn, match_id)
+        if data is None:
             return False
-        
-        # Załaduj JSON
-        data = json.loads(row["data_json"])
-        
-        # Znajdź i zaktualizuj zawodnika
-        found = False
+
         for competitor in data.get("competitors", []):
             if str(competitor.get("comp_id")) == str(comp_id):
                 competitor["firstname"] = firstname.strip()
@@ -672,64 +683,26 @@ def update_competitor_name(match_id: int, comp_id: str, firstname: str, lastname
                 # Zaktualizuj kategorię jeśli podana
                 if category is not None:
                     competitor["category"] = category.strip()
-                found = True
-                break
-        
-        if not found:
-            return False
-        
-        # Zapisz zmieniony JSON
-        conn.execute(
-            "UPDATE matches SET data_json = ? WHERE id = ?",
-            (json.dumps(data, ensure_ascii=False), match_id),
-        )
-        conn.commit()
-        conn.close()
-        return True
-    except Exception as e:
-        logger.exception("Błąd aktualizacji zawodnika")
-        conn.close()
-        return False
+                _store_match_data(conn, match_id, data)
+                return True
+    return False
 
 
 def delete_competitor_from_match(match_id: int, comp_id: str) -> bool:
     """Delete a competitor from a match. Returns True if successful."""
-    conn = get_db()
-    try:
-        # Pobierz dane meczu
-        row = conn.execute(
-            "SELECT data_json FROM matches WHERE id = ?", (match_id,)
-        ).fetchone()
-        
-        if row is None:
+    with _db(write=True) as conn:
+        data = _load_match_data(conn, match_id)
+        if data is None:
             return False
-        
-        # Załaduj JSON
-        data = json.loads(row["data_json"])
-        
-        # Znajdź i usuń zawodnika
-        original_count = len(data.get("competitors", []))
-        data["competitors"] = [
-            c for c in data.get("competitors", [])
-            if str(c.get("comp_id")) != str(comp_id)
-        ]
-        
-        if len(data["competitors"]) == original_count:
-            # Zawodnik nie znaleziony
-            return False
-        
-        # Zapisz zmieniony JSON
-        conn.execute(
-            "UPDATE matches SET data_json = ? WHERE id = ?",
-            (json.dumps(data, ensure_ascii=False), match_id),
-        )
-        conn.commit()
-        conn.close()
-        return True
-    except Exception as e:
-        logger.exception("Błąd usuwania zawodnika")
-        conn.close()
-        return False
+
+        competitors = data.get("competitors", [])
+        remaining = [c for c in competitors if str(c.get("comp_id")) != str(comp_id)]
+        if len(remaining) == len(competitors):
+            return False  # Zawodnik nie znaleziony
+
+        data["competitors"] = remaining
+        _store_match_data(conn, match_id, data)
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -738,16 +711,15 @@ def delete_competitor_from_match(match_id: int, comp_id: str) -> bool:
 
 def get_division_mapping(match_id: int, source_division: str) -> dict | None:
     """Get the mapped info for a source division in a specific match. Returns dict with mapped_division_id and color."""
-    conn = get_db()
-    row = conn.execute(
-        """
-        SELECT mapped_division_id, color
-        FROM division_mappings
-        WHERE match_id = ? AND source_division = ?
-        """,
-        (match_id, source_division)
-    ).fetchone()
-    conn.close()
+    with _db() as conn:
+        row = conn.execute(
+            """
+            SELECT mapped_division_id, color
+            FROM division_mappings
+            WHERE match_id = ? AND source_division = ?
+            """,
+            (match_id, source_division)
+        ).fetchone()
     if not row:
         return None
     mapped_id = int(row["mapped_division_id"]) if row["mapped_division_id"] is not None else None
@@ -763,39 +735,31 @@ def set_division_mapping(match_id: int, source_division: str, mapped_division_id
         color = color.strip() or None
     if color is not None and not is_valid_color(color):
         return False
-    conn = get_db()
     try:
-        # Usuń mapowanie, jeśli nie ma nic do zapisania
-        if mapped_division_id is None and (color is None or color.strip() == ""):
-            conn.execute(
-                "DELETE FROM division_mappings WHERE match_id = ? AND source_division = ?",
-                (match_id, source_division)
-            )
-        else:
-            db_mapped_division_id = mapped_division_id if mapped_division_id is not None else None
-            db_color = color.strip() if isinstance(color, str) and color.strip() else None
-
-            conn.execute(
-                """
-                INSERT OR REPLACE INTO division_mappings (
-                    match_id, source_division, mapped_division_id, color, updated_at
+        with _db(write=True) as conn:
+            # Usuń mapowanie, jeśli nie ma nic do zapisania
+            if mapped_division_id is None and color is None:
+                conn.execute(
+                    "DELETE FROM division_mappings WHERE match_id = ? AND source_division = ?",
+                    (match_id, source_division)
                 )
-                VALUES (?, ?, ?, ?, datetime('now'))
-                """,
-                (match_id, source_division, db_mapped_division_id, db_color)
-            )
-        conn.commit()
+            else:
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO division_mappings (
+                        match_id, source_division, mapped_division_id, color, updated_at
+                    )
+                    VALUES (?, ?, ?, ?, datetime('now'))
+                    """,
+                    (match_id, source_division, mapped_division_id, color)
+                )
         return True
-    except Exception as e:
+    except sqlite3.Error:
         logger.exception("Błąd mapowania dywizji")
         return False
-    finally:
-        conn.close()
 
 
-def get_all_division_mappings(match_id: int) -> dict[str, dict]:
-    """Get all division mappings for a specific match."""
-    conn = get_db()
+def _read_division_mappings(conn: sqlite3.Connection, match_id: int) -> dict[str, dict]:
     rows = conn.execute(
         """
         SELECT source_division, mapped_division_id, color
@@ -804,7 +768,6 @@ def get_all_division_mappings(match_id: int) -> dict[str, dict]:
         """,
         (match_id,)
     ).fetchall()
-    conn.close()
     return {
         row["source_division"]: {
             "mapped_division_id": (int(row["mapped_division_id"]) if row["mapped_division_id"] is not None and int(row["mapped_division_id"]) > 0 else None),
@@ -815,68 +778,50 @@ def get_all_division_mappings(match_id: int) -> dict[str, dict]:
     }
 
 
+def get_all_division_mappings(match_id: int) -> dict[str, dict]:
+    """Get all division mappings for a specific match."""
+    with _db() as conn:
+        return _read_division_mappings(conn, match_id)
+
+
 def copy_division_mappings(source_match_id: int, target_match_id: int) -> bool:
     """Copy division mappings from one match to another."""
     try:
-        source_mappings = get_all_division_mappings(source_match_id)
-        if not source_mappings:
-            return True
-
-        conn = get_db()
-        for src_div, mapping in source_mappings.items():
-            mapped_division_id = mapping.get("mapped_division_id")
-            color = mapping.get("color")
-
-            if mapped_division_id is not None:
-                # Walidacja FK: upewnij się, że docelowa dywizja istnieje
-                if get_standard_division(mapped_division_id) is None:
-                    mapped_division_id = None
-
-            conn.execute(
-                "INSERT OR REPLACE INTO division_mappings (match_id, source_division, mapped_division_id, color, updated_at) VALUES (?, ?, ?, ?, datetime('now'))",
-                (target_match_id, src_div, mapped_division_id, color)
-            )
-
-        conn.commit()
-        conn.close()
+        with _db(write=True) as conn:
+            for src_div, mapping in _read_division_mappings(conn, source_match_id).items():
+                # Dywizja docelowa mogła zostać usunięta — wtedy kopiujemy sam kolor
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO division_mappings
+                        (match_id, source_division, mapped_division_id, color, updated_at)
+                    VALUES (?, ?, (SELECT id FROM standard_divisions WHERE id = ?), ?, datetime('now'))
+                    """,
+                    (target_match_id, src_div, mapping["mapped_division_id"], mapping["color"])
+                )
         return True
-    except Exception as e:
+    except sqlite3.Error:
         logger.exception("Błąd kopiowania mapowania dywizji")
         return False
 
 
 def get_imported_divisions(match_id: int | None = None) -> list[str]:
     """Get source divisions imported from matches, optionally scoped to one match."""
-    conn = get_db()
+    query = """
+        SELECT DISTINCT json_extract(value, '$.division') as division
+        FROM matches, json_each(matches.data_json, '$.competitors')
+        WHERE json_extract(value, '$.division') IS NOT NULL
+    """
+    params: tuple = ()
+    if match_id is not None:
+        query += " AND matches.id = ?"
+        params = (match_id,)
     try:
-        if match_id is None:
-            rows = conn.execute(
-                """
-                SELECT DISTINCT json_extract(value, '$.division') as division
-                FROM matches, json_each(matches.data_json, '$.competitors')
-                WHERE json_extract(value, '$.division') IS NOT NULL
-                ORDER BY division COLLATE NOCASE
-                """
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                """
-                SELECT DISTINCT json_extract(value, '$.division') as division
-                FROM matches, json_each(matches.data_json, '$.competitors')
-                WHERE matches.id = ?
-                  AND json_extract(value, '$.division') IS NOT NULL
-                ORDER BY division COLLATE NOCASE
-                """,
-                (match_id,)
-            ).fetchall()
-        
-        divisions = [row["division"] for row in rows if row["division"]]
-        return sorted(list(set(divisions)))
-    except Exception as e:
+        with _db() as conn:
+            rows = conn.execute(query, params).fetchall()
+        return sorted({row["division"] for row in rows if row["division"]})
+    except sqlite3.Error:
         logger.exception("Błąd pobierania dywizji")
         return []
-    finally:
-        conn.close()
 
 
 # ---------------------------------------------------------------------------
@@ -885,22 +830,20 @@ def get_imported_divisions(match_id: int | None = None) -> list[str]:
 
 def get_standard_divisions() -> list[dict]:
     """Get all standard divisions."""
-    conn = get_db()
-    rows = conn.execute(
-        "SELECT id, name, description FROM standard_divisions ORDER BY id"
-    ).fetchall()
-    conn.close()
+    with _db() as conn:
+        rows = conn.execute(
+            "SELECT id, name, description FROM standard_divisions ORDER BY id"
+        ).fetchall()
     return [{"id": row["id"], "name": row["name"], "description": row["description"]} for row in rows]
 
 
 def get_standard_division(division_id: int) -> dict | None:
     """Get a specific standard division by ID."""
-    conn = get_db()
-    row = conn.execute(
-        "SELECT id, name, description FROM standard_divisions WHERE id = ?",
-        (division_id,)
-    ).fetchone()
-    conn.close()
+    with _db() as conn:
+        row = conn.execute(
+            "SELECT id, name, description FROM standard_divisions WHERE id = ?",
+            (division_id,)
+        ).fetchone()
     if row:
         return {"id": row["id"], "name": row["name"], "description": row["description"]}
     return None
@@ -908,119 +851,79 @@ def get_standard_division(division_id: int) -> dict | None:
 
 def add_standard_division(division_id: int, name: str, description: str = "") -> bool:
     """Add a new standard division."""
-    conn = get_db()
     try:
-        conn.execute(
-            """
-            INSERT INTO standard_divisions (id, name, description)
-            VALUES (?, ?, ?)
-            """,
-            (division_id, name, description)
-        )
-        conn.commit()
+        with _db(write=True) as conn:
+            conn.execute(
+                "INSERT INTO standard_divisions (id, name, description) VALUES (?, ?, ?)",
+                (division_id, name, description)
+            )
         return True
     except sqlite3.IntegrityError:
         return False  # Already exists or name is not unique
-    except Exception as e:
+    except sqlite3.Error:
         logger.exception("Błąd dodawania dywizji")
         return False
-    finally:
-        conn.close()
 
 
 def update_standard_division(division_id: int, name: str, description: str = "") -> bool:
     """Update an existing standard division."""
-    conn = get_db()
     try:
-        conn.execute(
-            """
-            UPDATE standard_divisions
-            SET name = ?, description = ?, updated_at = datetime('now')
-            WHERE id = ?
-            """,
-            (name, description, division_id)
-        )
-        conn.commit()
-        return conn.total_changes > 0
-    except Exception as e:
+        with _db(write=True) as conn:
+            return conn.execute(
+                """
+                UPDATE standard_divisions
+                SET name = ?, description = ?, updated_at = datetime('now')
+                WHERE id = ?
+                """,
+                (name, description, division_id)
+            ).rowcount > 0
+    except sqlite3.IntegrityError:
+        return False  # Nazwa zajęta
+    except sqlite3.Error:
         logger.exception("Błąd aktualizacji dywizji")
         return False
-    finally:
-        conn.close()
 
 
 def delete_standard_division(division_id: int) -> bool:
     """Delete a standard division (if no mappings reference it)."""
-    conn = get_db()
     try:
-        # Sprawdź czy jest mapowanie
-        mapping = conn.execute(
-            "SELECT COUNT(*) as count FROM division_mappings WHERE mapped_division_id = ?",
-            (division_id,)
-        ).fetchone()
-        
-        if mapping["count"] > 0:
-            # Nie możesz usunąć jeśli jest do niej mapowanie
-            return False
-        
-        conn.execute("DELETE FROM standard_divisions WHERE id = ?", (division_id,))
-        conn.commit()
-        return conn.total_changes > 0
-    except Exception as e:
+        with _db(write=True) as conn:
+            used = conn.execute(
+                "SELECT COUNT(*) as count FROM division_mappings WHERE mapped_division_id = ?",
+                (division_id,)
+            ).fetchone()["count"]
+            if used:
+                return False
+            return conn.execute(
+                "DELETE FROM standard_divisions WHERE id = ?", (division_id,)
+            ).rowcount > 0
+    except sqlite3.Error:
         logger.exception("Błąd usuwania dywizji")
         return False
-    finally:
-        conn.close()
 
 
 def init_standard_divisions_from_json(divisions_list: list[dict]) -> bool:
     """Initialize/update standard_divisions table from a list of divisions (from JSON)."""
-    conn = get_db()
     try:
-        # Dodaj lub zaktualizuj każdą dywizję
-        for div in divisions_list:
-            div_id = div.get("id")
-            div_name = div.get("name")
-            div_description = div.get("description", "")
-            
-            if not div_id or not div_name:
-                continue
-            
-            # Sprawdź czy istnieje
-            exists = conn.execute(
-                "SELECT id FROM standard_divisions WHERE id = ?",
-                (div_id,)
-            ).fetchone()
-            
-            if exists:
-                # Zaktualizuj
+        with _db(write=True) as conn:
+            for div in divisions_list:
+                if not div.get("id") or not div.get("name"):
+                    continue
                 conn.execute(
                     """
-                    UPDATE standard_divisions
-                    SET name = ?, description = ?, updated_at = datetime('now')
-                    WHERE id = ?
+                    INSERT INTO standard_divisions (id, name, description) VALUES (?, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET
+                        name = excluded.name,
+                        description = excluded.description,
+                        updated_at = datetime('now')
                     """,
-                    (div_name, div_description, div_id)
+                    (div["id"], div["name"], div.get("description", ""))
                 )
-            else:
-                # Dodaj nową
-                conn.execute(
-                    """
-                    INSERT INTO standard_divisions (id, name, description)
-                    VALUES (?, ?, ?)
-                    """,
-                    (div_id, div_name, div_description)
-                )
-        
-        conn.commit()
-        count = len(divisions_list)
-        logger.info("Zapisano %d standardowych dywizji w bazie", count)
+        logger.info("Zapisano %d standardowych dywizji w bazie", len(divisions_list))
         return True
-    except Exception as e:
+    except sqlite3.Error:
         logger.exception("Błąd inicjalizacji dywizji")
         return False
-    finally:
-        conn.close()
 
 
 def apply_division_mappings(match_data: dict, match_id: int | None = None) -> dict:

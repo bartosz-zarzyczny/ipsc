@@ -74,3 +74,17 @@ to granica: wszystko co jest potrzebne **bez** ładowania pełnych danych zawod�
   z tym podejściem — każda instancja ma własny blob store.
 - Dodanie SQLite JSON1 (`json_each`, `json_extract`) umożliwiłoby zapytania bez zmiany
   schematu — opcja na przyszłość jeśli pojawi się potrzeba.
+
+## Transakcje i migracje schematu
+
+- Każda operacja w `database.py` używa jednego połączenia z `_db()`: commit po sukcesie,
+  rollback po błędzie, zamknięcie zawsze.
+- Zapisy rozpoczynają się od `BEGIN IMMEDIATE`. Dzięki temu edycja bloba
+  (odczyt → zmiana → zapis) nie nadpisze równoległej edycji; drugi zapisujący czeka
+  (domyślnie do 5 s).
+- Wersja schematu jest w `PRAGMA user_version` (`SCHEMA_VERSION`). Migracja działa w jednej
+  transakcji: udaje się w całości albo nic nie zmienia. Nowa zmiana schematu to nowy numer
+  i nowy krok w `init_db()`.
+- Migracja v1 odzyskuje dane z `division_mappings_legacy` po przerwanej starej migracji.
+  Mapowania z najstarszego schematu (globalne, bez `match_id`) są przypisywane do każdych
+  zawodów z daną dywizją, a oryginał zostaje w tabeli `*_global_backup`.
