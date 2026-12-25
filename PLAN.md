@@ -1,0 +1,214 @@
+# PLAN.md — lista poprawek projektu IPSC
+
+Stan na 2026-12-25, na podstawie analizy kodu i dokumentacji. Numery linii dotyczą tego stanu.
+
+**Priorytety:** P0 — błędne wyniki · P1 — bezpieczeństwo · P2 — niezawodność i wdrożenie · P3 — jakość, testy, dokumentacja
+
+**Oznaczenia:**
+- ✅ potwierdzone uruchomieniem (na kopii projektu)
+- 🔍 wynika z lektury kodu lub dokumentów, nieuruchamiane
+
+Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka błędu dostaje test, który bez niej nie przechodzi.
+
+---
+
+## P0 — Poprawność wyników
+
+- [x] **P0.1 DSQ w rankingu zależy od kolejności meczów** ✅
+  - **Zrobione:** DSQ liczone per mecz (`ranking.py`). Regułę trzeba jeszcze potwierdzić z organizatorem.
+  - Gdzie: [templates/index.html](templates/index.html#L1002), `initRankingResults()`
+  - Problem: `is_disq` jest brany tylko z pierwszego meczu zawodnika. DSQ w meczu 1 wyklucza z całego rankingu mimo poprawnych startów w meczach 2 i 3.
+  - Poprawka: DSQ traktować per mecz; z rankingu wykluczać tylko tego, kto nie ma żadnego ważnego wyniku (regułę potwierdzić z organizatorem).
+
+- [x] **P0.2 Mapowanie dywizji nie przelicza wyników** ✅ (procenty w meczu), 🔍 (widok torów)
+  - **Zrobione:** punkty w dywizji i liderzy torów są przeliczani po połączeniu dywizji.
+  - Gdzie: [winmss_results.py](winmss_results.py#L253), [database.py](database.py#L981), [app.py](app.py#L149)
+  - Problem: punkty w dywizji i `max_hf_by_div` są liczone przy imporcie, pod starymi nazwami. Po połączeniu dwóch dywizji jest dwóch liderów po 100%. `apply_division_mappings()` nie zmienia kluczy w `stages[].max_hf_by_div`, więc procenty na torach mogą nie znaleźć lidera.
+  - Poprawka: po nałożeniu mapowania przeliczać `total_points_in_division`, `stage_scores[].pts` i `max_hf_by_div`. Zaktualizować [ADR 002](spec/adr/002-division-mapping.md).
+
+- [x] **P0.3 Mnożnik 0 zamienia się w 1.0** ✅ (zapis), 🔍 (odczyt i JS)
+  - **Zrobione:** poprawione w `app.py`, `database.py` i obu szablonach.
+  - Gdzie: [app.py](app.py#L491), [app.py](app.py#L516), [database.py](database.py#L293), [templates/index.html](templates/index.html#L982) (także linia 999)
+  - Poprawka: zamiast `or 1.0` / `|| 1.0` sprawdzać `None` / `??`.
+
+- [x] **P0.4 Parser nie dekoduje encji i gubi dane** ✅
+  - **Zrobione:** nowe wyrażenie i `html.unescape`; wynik dla pliku z historii gita bez zmian. Wcześniejsze importy z encjami trzeba powtórzyć.
+  - Gdzie: [winmss_results.py](winmss_results.py#L61), `parse_winmss_xml()`
+  - Problem: `O&apos;Neil` i `&amp;` zostają dosłownie; `>` w wartości atrybutu powoduje utratę rekordu zawodnika (puste nazwisko).
+  - Poprawka: dopasowywać atrybuty z uwzględnieniem cudzysłowów i użyć `html.unescape()`. Sprawdzić kodowanie plików z prawdziwego WinMSS (dziś wymuszone UTF-8 z `errors="replace"`).
+  - Uwaga: wcześniej zaimportowane mecze trzeba będzie wgrać ponownie.
+
+- [ ] **P0.5 Ranking scala zawodników po „nazwisko + dywizja”** 🔍
+  - **Częściowo:** imiennicy z jednych zawodów są rozdzieleni, różnice w wielkości liter i odstępach nie rozbijają zawodnika. Bez zmian: literówki oraz imiennicy startujący w różnych zawodach (`IcsAlias` w sprawdzonym pliku jest pusty). Potrzebne ręczne łączenie w panelu.
+  - Gdzie: [templates/index.html](templates/index.html#L1002)
+  - Problem: dwie osoby o tym samym nazwisku w jednej dywizji stają się jedną; literówka lub edycja nazwiska w jednym meczu rozbija zawodnika na dwóch.
+  - Poprawka: stały identyfikator zawodnika (sprawdzić, czy WinMSS go daje) albo ręczne łączenie w panelu.
+
+- [x] **P0.6 Brak miejsc ex aequo w rankingu** 🔍
+  - **Zrobione:** remis daje to samo miejsce, w tabeli, CSV i PDF rankingu.
+  - Gdzie: [templates/index.html](templates/index.html#L1068) (także linie 1341 i 1501)
+  - Problem: równe wyniki dostają kolejne miejsca, a w meczu to samo miejsce ([winmss_results.py](winmss_results.py#L312)).
+
+- [x] **P0.7 Poziom zawodów liczony niespójnie** 🔍
+  - **Zrobione:** plik z historii gita (zawody „L2”, `MatchLevel=1`) potwierdza CLI; web dodaje teraz 1. Poziom poprawiony w panelu jest też widoczny w wynikach. Stare importy z błędnym poziomem trzeba poprawić w panelu.
+  - Gdzie: CLI [winmss_results.py](winmss_results.py#L647) (`MatchLevel + 1`), web [app.py](app.py#L211) (bez `+1`)
+  - Poprawka: ustalić na prawdziwym pliku, która wersja jest poprawna.
+
+- [ ] **P0.8 Kolizje i niespójne nazwy dywizji** 🔍
+  - **Czeka na decyzję:** sprawdzony plik to shotgun (`FirearmId=3`, `DivId` 10–13). Potrzebne są pliki z innych broni i decyzja o nazwach — ich zmiana dotknie istniejących mapowań i rankingów.
+  - Gdzie: [winmss_results.py](winmss_results.py#L31), [app.py](app.py#L88)
+  - Problem: `DivId` 1 i 10 to „Open”, 2 i 11 to „Standard” (pistolet i shotgun się mieszają); parser zwraca „Revolver”, a lista standardowa ma „Rewolwer”.
+  - Poprawka: mapować `DivId` razem z rodzajem broni (`FirearmId`), ujednolicić nazwy.
+
+- [x] **P0.9 Przenieść liczenie rankingu na serwer** (zalecane przy P0.1, P0.5, P0.6)
+  - **Zrobione:** `ranking.py` i `GET /api/rankings/{id}/standings`.
+  - Dziś logika jest tylko w JS i nie ma testów. Po stronie Pythona da się ją testować i udostępnić w API.
+
+---
+
+## P1 — Bezpieczeństwo
+
+- [ ] **P1.1 Stored XSS z nazwy dywizji** ✅ (serwer przepuszcza ładunek; w przeglądarce nieuruchamiane)
+  - Gdzie: [templates/index.html](templates/index.html#L914) i linia 1110 — `value="${div}"`
+  - Poprawka: `esc(div)` (dodać też escapowanie `'`), walidować `DivId` jako liczbę.
+
+- [ ] **P1.2 Kolor dywizji bez walidacji trafia do `style`** ✅ (API przyjmuje ładunek)
+  - Gdzie: [app.py](app.py#L788), `divBadge()` w [templates/index.html](templates/index.html#L2290)
+  - Poprawka: przyjmować tylko `#RRGGBB`.
+
+- [ ] **P1.3 Usunięty użytkownik zachowuje dostęp** ✅
+  - Gdzie: [app.py](app.py#L115), `admin_required`
+  - Poprawka: przy każdym żądaniu sprawdzać użytkownika w bazie. Zmiana hasła powinna unieważniać pozostałe sesje.
+
+- [ ] **P1.4 Stare dane logowania w dokumentacji** 🔍
+  - Gdzie: [README.md](README.md#L489) i wersje CZ, DE, ENG, FR (`bartek` / `IP$c2023`)
+  - Poprawka: usunąć; na działających instancjach sprawdzić, czy to hasło nadal działa, i je zmienić. Hasło zostaje w historii gita, więc traktować je jako ujawnione.
+
+- [ ] **P1.5 Podatne zależności** ✅ (`pip-audit`)
+  - Gdzie: [requirements.txt](requirements.txt) — Flask 2.3.3 i Werkzeug 2.3.7 mają zgłoszone podatności
+  - Poprawka: Flask ≥ 3.1.3, Werkzeug ≥ 3.1.9; sprawdzić zgodność Flask-WTF i Flask-Limiter, uruchomić testy. Dodać `pip-audit` do CI.
+
+- [ ] **P1.6 `confirm()` psuje się na apostrofie** 🔍
+  - **Częściowo:** nazwa zawodów poprawiona (po P0.4 apostrof może przyjść z pliku). Zostały ranking i użytkownik.
+  - Gdzie: [templates/admin.html](templates/admin.html#L161) (także linie 294 i 421)
+  - Problem: nazwa rankingu lub użytkownika z `'` psuje skrypt i usunięcie przechodzi bez pytania.
+  - Poprawka: nazwę przekazywać przez atrybut `data-*`.
+
+- [ ] **P1.7 Ciasteczka i sesja** 🔍
+  - Ustawić `SESSION_COOKIE_SAMESITE`, `SESSION_COOKIE_SECURE` (za HTTPS), czas życia sesji. Przy braku `SECRET_KEY` w produkcji przerywać start ([app.py](app.py#L64)).
+
+- [ ] **P1.8 Limit logowania za reverse proxy** 🔍
+  - Gdzie: [app.py](app.py#L67), [app.py](app.py#L415)
+  - Problem: za proxy wszyscy mają ten sam adres i wspólny limit; limit obejmuje też `GET`.
+  - Poprawka: `ProxyFix` (tylko gdy proxy istnieje), `methods=["POST"]`.
+
+- [ ] **P1.9 Brak zasad dla haseł** 🔍
+  - Gdzie: [app.py](app.py#L598) i [app.py](app.py#L624) — dodać minimalną długość.
+
+- [ ] **P1.10 Treść wyjątku w adresie URL** 🔍
+  - Gdzie: [app.py](app.py#L478) (także linie 504 i 525)
+  - Poprawka: logować wyjątek, użytkownikowi pokazać ogólny komunikat (`flash`). Parametry `?error=` i `?success=` pozwalają też podrzucić dowolny komunikat w linku.
+
+- [ ] **P1.11 Formuły w eksporcie CSV** 🔍
+  - Gdzie: [templates/index.html](templates/index.html#L1916), `downloadCSV()`
+  - Poprawka: wartości tekstowe zaczynające się od `= + - @` poprzedzać apostrofem.
+
+- [ ] **P1.12 Skrypty z CDN bez SRI** 🔍
+  - Gdzie: szablony HTML (Bootstrap, Bootstrap Icons, html2pdf). Dodać `integrity` i `crossorigin` albo serwować lokalnie; rozważyć nagłówki CSP i `X-Frame-Options`.
+
+---
+
+## P2 — Niezawodność i wdrożenie
+
+### Import i obsługa błędów
+
+- [ ] **P2.1 Błąd importu lub przypisania raportowany jako sukces** ✅
+  - Gdzie: [app.py](app.py#L474), [app.py](app.py#L501), [database.py](database.py#L437)
+  - Problem: nieistniejący ranking daje komunikat o sukcesie; wynik `add_match_to_ranking()`, `update_match_rankings()` i pozostałych `update_*` jest ignorowany.
+  - Poprawka: import i przypisanie w jednej transakcji, sprawdzać wynik.
+
+- [ ] **P2.2 Zapisywane są puste mecze** ✅ (śmieciowy plik na Windows), 🔍 (CAB bez XML)
+  - Gdzie: [winmss_results.py](winmss_results.py#L76), [winmss_results.py](winmss_results.py#L108)
+  - Poprawka: sprawdzać nagłówek `MSCF`; wymagać `THEMATCH.XML`, `ENROLLED.XML`, `STAGE.XML`, `SCORE.XML`; ograniczyć rozmiar po rozpakowaniu i czas działania procesu (`timeout`).
+
+- [ ] **P2.3 Błędy 500 w API administratora** ✅
+  - `name: null` przy dodawaniu dywizji ([app.py](app.py#L849)); mapowanie na nieistniejącą dywizję ([app.py](app.py#L801)). Zwracać 400 i walidować typy we wszystkich endpointach JSON.
+
+- [ ] **P2.4 Błąd tworzenia użytkownika jest połykany** 🔍
+  - Gdzie: [app.py](app.py#L608) — pokazać komunikat (np. zajęty login).
+
+### Baza danych
+
+- [ ] **P2.5 Równoległe edycje mogą się nadpisać** 🔍
+  - Gdzie: [database.py](database.py#L609), [database.py](database.py#L655) — odczyt i zapis JSON bez transakcji. Użyć `BEGIN IMMEDIATE`.
+
+- [ ] **P2.6 Połączenia nie zawsze są zamykane** 🔍
+  - Gdzie: np. `add_ranking()`, `add_user()`, `copy_division_mappings()`. Wprowadzić jeden context manager z commit/rollback/close.
+
+- [ ] **P2.7 Migracje schematu** 🔍
+  - Gdzie: [database.py](database.py#L50). `DROP TABLE IF EXISTS division_mappings_legacy` przy każdym starcie może skasować dane po przerwanej migracji. Wprowadzić `PRAGMA user_version`.
+
+### Docker i uruchamianie
+
+- [ ] **P2.8 Healthcheck używa `curl`, którego nie ma w obrazie** 🔍
+  - Gdzie: [docker-compose.yml](docker-compose.yml), [Dockerfile](Dockerfile) — doinstalować `curl` albo sprawdzać przez `python -c`.
+
+- [ ] **P2.9 Serwer deweloperski w produkcji** 🔍
+  - Uruchamiać przez `gunicorn` (przy wielu workerach limiter `memory://` liczy osobno w każdym).
+
+- [ ] **P2.10 Kontener działa jako root** 🔍 — dodać `USER` i prawa do `/app/data`.
+
+- [ ] **P2.11 Montowanie `./WinMSS.cab`** 🔍
+  - Gdy pliku brak, Docker tworzy katalog o tej nazwie. Usunąć montowanie albo przenieść je do opcjonalnego pliku override.
+
+- [ ] **P2.12 Start na Windows** ✅
+  - `print("✓ …")` wywraca aplikację przy przekierowanym wyjściu (cp1250/cp1252). Użyć `logging` i znaków ASCII lub wymusić UTF-8.
+  - W Git Bash znajdowane jest GNU `expand` zamiast systemowego. Na Windows wskazywać `%SystemRoot%\System32\expand.exe`.
+
+---
+
+## P3 — Jakość kodu, testy, dokumentacja
+
+### Kod
+
+- [ ] **P3.1** Używać `_error_response()` zgodnie z [ADR 004](spec/adr/004-error-contracts.md) — funkcja w [app.py](app.py#L131) nie jest nigdzie wywoływana. 🔍
+- [ ] **P3.2** Endpointy nieużywane przez szablony: `/api/set-language`, `/api/translations`, `/api/analyze`, `/api/analyze-local`, `/api/check-local`. Usunąć albo udokumentować zewnętrzne użycie. 🔍
+- [ ] **P3.3** Zduplikowane pola `csrf_token` w [templates/admin.html](templates/admin.html). 🔍
+- [ ] **P3.4** Lista domyślnych dywizji powtórzona w [app.py](app.py#L88) i [tests/conftest.py](tests/conftest.py) — jedno źródło. 🔍
+- [ ] **P3.5** `print()` zamiast `logging`; importy wewnątrz funkcji (`re`, `json`, `os`, `hashlib`). 🔍
+- [ ] **P3.6** Rozdzielić duże pliki: JS z [templates/index.html](templates/index.html) i [templates/admin.html](templates/admin.html) do `static/`, trasy z `app.py` do blueprintów, `_prepare()` do osobnego modułu. 🔍
+- [ ] **P3.7** Wycofać obsługę starych hashy SHA-256 po migracji wszystkich instancji ([ADR 003](spec/adr/003-auth-strategy.md)). 🔍
+
+### Testy i CI
+
+- [ ] **P3.8** Testy `_prepare()`, `extract_cab()`, `load_data()` na małym syntetycznym `.cab`. Pokrycie dziś: `app.py` 50%, parser 44%. ✅
+- [x] **P3.9** Testy logiki rankingu (po P0.9 w Pythonie) — `tests/test_ranking.py`. ✅
+- [ ] **P3.10** Wykluczyć `tests/` z pomiaru pokrycia i ustawić próg dla kodu produkcyjnego ([ci.yml](.github/workflows/ci.yml)). 🔍
+- [ ] **P3.11** Schemathesis ma `|| true` i `continue-on-error` — zdecydować, czy ma blokować. 🔍
+- [ ] **P3.12** Zastąpić przestarzały `jsonschema.RefResolver`. ✅
+- [ ] **P3.13** `flask[testing]` w [requirements-dev.txt](requirements-dev.txt) to nieistniejący dodatek — usunąć. 🔍
+
+### Dokumentacja
+
+- [ ] **P3.14** [README.md](README.md) i wersje językowe: usunąć sklejone duplikaty sekcji; jedna aktualna treść we wszystkich językach. 🔍
+- [ ] **P3.15** Poprawić w README: port domyślny (compose: 3000, README.md: 3001), trasę `/api/match/<id>` → `/api/matches/<id>`, nazwę bazy (`ipsc.db` → `{instance_id}.db`), opis hashowania (PBKDF2), schemat `division_mappings`, tabelę `DivId`, domyślny `SECRET_KEY` w wersji DE, wymaganie `SECRET_KEY` i instalację z `requirements.txt`. 🔍
+- [ ] **P3.16** [MULTILINGUALITY.md](MULTILINGUALITY.md) i wersje językowe: usunąć opis Flask-Babel i i18next, których aplikacja nie używa; sprawdzić `babel.cfg`. 🔍
+- [ ] **P3.17** [spec/flows/division-mapping.md](spec/flows/division-mapping.md): schemat tabeli niezgodny z kodem (klucz złożony, bez kolumny `id`). 🔍
+- [ ] **P3.18** [spec/flows/cab-parsing.md](spec/flows/cab-parsing.md): zaktualizować po P0.4 i P2.2. 🔍
+- [ ] **P3.19** [spec/openapi.yaml](spec/openapi.yaml): brakuje tras `/` i `/admin`; po zmianach kodów błędów zaktualizować. 🔍
+- [ ] **P3.20** [SECURITY.md](SECURITY.md): wypełnić szablon (wersje, sposób zgłaszania). 🔍
+- [ ] **P3.21** [README_SSD.md](README_SSD.md): oznaczyć wykonane fazy i rozstrzygnąć otwarte pytania. 🔍
+
+---
+
+## Proponowana kolejność
+
+| Etap | Zakres | Uwagi |
+|---|---|---|
+| 1 | P1.4 | szybkie, nie wymaga zmian w kodzie |
+| 2 | P0.1, P0.3, P1.1, P1.2, P1.3 | małe, punktowe poprawki |
+| 3 | P0.2, P0.4, P0.9, P0.5, P0.6, P3.8, P3.9 | przebudowa liczenia wyników z testami |
+| 4 | P0.7, P0.8 | wymagają prawdziwego pliku WinMSS i decyzji organizatora |
+| 5 | P1.5–P1.12 | utwardzenie |
+| 6 | P2 | niezawodność i Docker |
+| 7 | reszta P3 | porządki |
