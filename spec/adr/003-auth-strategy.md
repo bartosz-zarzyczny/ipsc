@@ -78,6 +78,8 @@ Wszystkie formularzowe `POST`/`PUT`/`DELETE` wymagają tokenu CSRF. Wyłączane 
 - `delete_user()` — odmawia usunięcia ostatniego użytkownika (blokada w kodzie,
   nie na poziomie DB), zapobiegając zablokowaniu dostępu.
 - `change_password()` — wymaga weryfikacji aktualnego hasła przez `verify_user()`.
+- Nowe hasło ustawiane w panelu ma co najmniej 8 znaków (`MIN_PASSWORD_LENGTH`).
+  Istniejące krótsze hasła nadal działają — warto je zmienić.
 
 ## Zasady wynikające z tej decyzji
 

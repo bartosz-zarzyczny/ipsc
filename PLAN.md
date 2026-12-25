@@ -91,8 +91,8 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
   - Gdzie: [requirements.txt](requirements.txt) — Flask 2.3.3 i Werkzeug 2.3.7 mają zgłoszone podatności
   - Poprawka: Flask ≥ 3.1.3, Werkzeug ≥ 3.1.9; sprawdzić zgodność Flask-WTF i Flask-Limiter, uruchomić testy. Dodać `pip-audit` do CI.
 
-- [ ] **P1.6 `confirm()` psuje się na apostrofie** 🔍
-  - **Częściowo:** nazwa zawodów poprawiona (po P0.4 apostrof może przyjść z pliku). Zostały ranking i użytkownik.
+- [x] **P1.6 `confirm()` psuje się na apostrofie** 🔍
+  - **Zrobione:** nazwa zawodów, rankingu i użytkownika idzie przez `data-name`.
   - Gdzie: [templates/admin.html](templates/admin.html#L161) (także linie 294 i 421)
   - Problem: nazwa rankingu lub użytkownika z `'` psuje skrypt i usunięcie przechodzi bez pytania.
   - Poprawka: nazwę przekazywać przez atrybut `data-*`.
@@ -107,10 +107,12 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
   - Problem: za proxy wszyscy mają ten sam adres i wspólny limit; limit obejmuje też `GET`.
   - Poprawka: `ProxyFix` (tylko gdy proxy istnieje), `methods=["POST"]`.
 
-- [ ] **P1.9 Brak zasad dla haseł** 🔍
+- [x] **P1.9 Brak zasad dla haseł** 🔍
+  - **Zrobione:** nowe hasło w panelu ma co najmniej 8 znaków; hasło nie jest już obcinane przy tworzeniu konta. Istniejące krótsze hasła nadal działają.
   - Gdzie: [app.py](app.py#L598) i [app.py](app.py#L624) — dodać minimalną długość.
 
-- [ ] **P1.10 Treść wyjątku w adresie URL** 🔍
+- [x] **P1.10 Treść wyjątku w adresie URL** 🔍
+  - **Zrobione:** komunikaty przez `flash`, wyjątki tylko w logu; `?error=`/`?success=` nie są już obsługiwane.
   - Gdzie: [app.py](app.py#L478) (także linie 504 i 525)
   - Poprawka: logować wyjątek, użytkownikowi pokazać ogólny komunikat (`flash`). Parametry `?error=` i `?success=` pozwalają też podrzucić dowolny komunikat w linku.
 

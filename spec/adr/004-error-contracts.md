@@ -56,7 +56,8 @@ upraszcza obsługę po stronie klienta.
 
 1. **Każdy endpoint JSON zwracający błąd używa `_error_response()`** — nie `jsonify({"error": ...})` bezpośrednio.
 2. **Endpointy formularzowe (redirect)** nie podlegają tej regule — zwracają `302`
-   z parametrami `?error=` lub `?success=` w URL.
+   z komunikatem w sesji (`flash`). Treści wyjątków nie pokazuje się użytkownikowi —
+   trafiają do logu (`app.logger.exception`).
 3. **`code` jest opcjonalny** ale zalecany dla nowych endpointów:
    rekomendowane wartości: `not_found`, `missing_file`, `auth_required`, `invalid_input`,
    `constraint_violation`, `server_error`.

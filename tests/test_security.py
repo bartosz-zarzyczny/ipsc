@@ -12,6 +12,12 @@ BAD_COLORS = [
 ]
 
 
+def _messages(client):
+    """Komunikaty czekające w sesji (flash)."""
+    with client.session_transaction() as sess:
+        return [message for _, message in sess.pop("_flashes", [])]
+
+
 def _match(competitors=None, name="M"):
     return {
         "match": {"name": name, "date": "2026-01-01", "level": 1},
@@ -190,3 +196,77 @@ def test_each_client_behind_proxy_has_own_limit(app, client, monkeypatch, no_log
 
     assert codes[-1] == 429
     assert _try_login(client, "10.0.0.2") == 200
+
+
+# --- P1.9 -------------------------------------------------------------------
+
+@pytest.mark.parametrize("password", ["krotkie", " " * 10])
+def test_weak_password_is_rejected_for_new_user(admin_client, password):
+    admin_client.post("/admin/users", data={"username": "nowy", "password": password})
+
+    assert "nowy" not in [u["username"] for u in db.list_users()]
+    assert any("co najmniej 8" in m for m in _messages(admin_client))
+
+
+def test_password_is_stored_exactly_as_typed(admin_client):
+    admin_client.post("/admin/users", data={"username": "nowy", "password": " haslo ze spacja "})
+
+    assert db.verify_user("nowy", " haslo ze spacja ") is not None
+
+
+def test_weak_password_is_rejected_on_change(admin_client):
+    admin_client.post("/admin/change-password", data={
+        "current_password": "test_password_123",
+        "new_password": "abc",
+        "confirm_password": "abc",
+    })
+
+    assert db.verify_user("test_admin", "test_password_123") is not None
+
+
+# --- P1.10 ------------------------------------------------------------------
+
+def test_exception_text_is_not_shown(admin_client, monkeypatch):
+    import io
+    import app as app_module
+
+    def boom(path):
+        raise ValueError("/tajna/sciezka&success=ok")
+
+    monkeypatch.setattr(app_module, "_prepare", boom)
+    r = admin_client.post("/admin/upload", data={
+        "ranking_id": "1", "file": (io.BytesIO(b"x"), "a.cab"),
+    })
+
+    assert "tajna" not in r.headers["Location"]
+    page = admin_client.get(r.headers["Location"]).get_data(as_text=True)
+    assert "Nie udało się zaimportować pliku" in page
+    assert "tajna" not in page
+
+
+def test_message_cannot_be_injected_through_url(admin_client):
+    page = admin_client.get("/admin?error=PODRZUCONY&success=PODRZUCONY").get_data(as_text=True)
+
+    assert "PODRZUCONY" not in page
+
+
+def test_message_is_shown_once_and_tab_is_kept(admin_client):
+    r = admin_client.post("/admin/rankings", data={"name": "Liga"})
+
+    assert r.headers["Location"].endswith("/admin?tab=rankings")
+    assert "Ranking dodany" in admin_client.get(r.headers["Location"]).get_data(as_text=True)
+    assert "Ranking dodany" not in admin_client.get("/admin").get_data(as_text=True)
+
+
+# --- P1.6 -------------------------------------------------------------------
+
+def test_names_are_not_placed_inside_inline_scripts(admin_client):
+    payload = "x');alert(1);//"
+    db.add_ranking(payload, [])
+    db.add_user(payload, "haslo-testowe")
+
+    page = admin_client.get("/admin").get_data(as_text=True)
+
+    handlers = [part.split('"')[0] for part in page.split('onsubmit="')[1:]]
+    assert handlers
+    assert not any("alert(1)" in handler for handler in handlers)

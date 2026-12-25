@@ -15,7 +15,7 @@ import threading
 import webbrowser
 from datetime import timedelta
 from functools import wraps
-from flask import Flask, render_template, request, jsonify, session, redirect, url_for
+from flask import Flask, render_template, request, jsonify, session, redirect, url_for, flash
 from flask_wtf.csrf import CSRFProtect
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
@@ -108,6 +108,7 @@ limiter = Limiter(
 )
 
 SUPPORTED_LANGUAGES = ("pl", "en", "de", "fr", "cz")
+MIN_PASSWORD_LENGTH = 8
 
 init_db()
 
@@ -181,6 +182,19 @@ def _error_response(message: str, code: str | None = None, http_status: int = 40
     if code is not None:
         body["code"] = code
     return jsonify(body), http_status
+
+
+def _admin_redirect(message: str, category: str = "error", tab: str | None = None):
+    """Wraca do panelu z komunikatem. Treść idzie przez sesję, nie przez adres URL."""
+    flash(message, category)
+    return redirect(url_for("admin_panel", tab=tab))
+
+
+def _password_error(password: str) -> str | None:
+    """Zwraca powód odrzucenia nowego hasła albo None."""
+    if len(password) < MIN_PASSWORD_LENGTH or not password.strip():
+        return f"Hasło musi mieć co najmniej {MIN_PASSWORD_LENGTH} znaków"
+    return None
 
 
 def _prepare(cab_path: str) -> dict:
@@ -515,11 +529,11 @@ def admin_upload():
     ranking_id = request.form.get("ranking_id", type=int)
     
     if not f or not f.filename:
-        return redirect(url_for("admin_panel") + "?error=Nie+wybrano+pliku")
+        return _admin_redirect("Nie wybrano pliku")
     if not f.filename.lower().endswith(".cab"):
-        return redirect(url_for("admin_panel") + "?error=Plik+musi+mie%C4%87+rozszerzenie+.cab")
+        return _admin_redirect("Plik musi mieć rozszerzenie .cab")
     if not ranking_id:
-        return redirect(url_for("admin_panel") + "?error=Musisz+wybra%C4%87+ranking")
+        return _admin_redirect("Musisz wybrać ranking")
 
     tmp = tempfile.NamedTemporaryFile(suffix=".cab", delete=False)
     try:
@@ -529,11 +543,12 @@ def admin_upload():
         match_id = save_match(result)
         # Przypisz zawody do wybranego rankingu
         add_match_to_ranking(ranking_id, match_id)
-    except Exception as exc:
-        return redirect(url_for("admin_panel") + f"?error=B%C5%82%C4%99d:+{str(exc)}")
+    except Exception:
+        app.logger.exception("Błąd importu zawodów")
+        return _admin_redirect("Nie udało się zaimportować pliku. Szczegóły w logu serwera.")
     finally:
         os.unlink(tmp.name)
-    return redirect(url_for("admin_panel") + "?success=Zawody+zaimportowane+i+przypisane+do+rankingu")
+    return _admin_redirect("Zawody zaimportowane i przypisane do rankingu", "success")
 
 
 @app.route("/admin/matches/update", methods=["POST"])
@@ -546,7 +561,7 @@ def admin_update_match():
     multiplier = request.form.get("multiplier", default=1.0, type=float)
     
     if not match_id:
-        return redirect(url_for("admin_panel") + "?error=Brak+ID+zawodów")
+        return _admin_redirect("Brak ID zawodów")
     
     try:
         # Aktualizuj level
@@ -555,10 +570,11 @@ def admin_update_match():
         # Aktualizuj ranking assignments i multiplier
         update_match_rankings(match_id, ranking_ids)
         update_match_multiplier(match_id, multiplier)
-    except Exception as exc:
-        return redirect(url_for("admin_panel") + f"?error=B%C5%82%C4%99d:+{str(exc)}")
+    except Exception:
+        app.logger.exception("Błąd aktualizacji zawodów")
+        return _admin_redirect("Nie udało się zaktualizować zawodów. Szczegóły w logu serwera.")
     
-    return redirect(url_for("admin_panel") + "?success=Zawody+zaktualizowane")
+    return _admin_redirect("Zawody zaktualizowane", "success")
 
 
 # Zachowaj stary endpoint dla kompatybilności
@@ -571,15 +587,16 @@ def admin_assign_rankings():
     multiplier = request.form.get("multiplier", default=1.0, type=float)
     
     if not match_id:
-        return redirect(url_for("admin_panel") + "?error=Brak+ID+zawodów")
+        return _admin_redirect("Brak ID zawodów")
     
     try:
         update_match_rankings(match_id, ranking_ids)
         update_match_multiplier(match_id, multiplier)
-    except Exception as exc:
-        return redirect(url_for("admin_panel") + f"?error=B%C5%82%C4%99d:+{str(exc)}")
+    except Exception:
+        app.logger.exception("Błąd aktualizacji zawodów")
+        return _admin_redirect("Nie udało się zaktualizować zawodów. Szczegóły w logu serwera.")
     
-    return redirect(url_for("admin_panel") + "?success=Zawody+zaktualizowane")
+    return _admin_redirect("Zawody zaktualizowane", "success")
 
 
 @app.route("/admin/delete/<int:match_id>", methods=["POST"])
@@ -599,14 +616,15 @@ def admin_create_ranking():
     top_matches_count = request.form.get("top_matches_count", type=int) or 0
 
     if not name:
-        return redirect(url_for("admin_panel", tab="rankings", error="Nazwa rankingu jest wymagana"))
+        return _admin_redirect("Nazwa rankingu jest wymagana", tab="rankings")
 
     try:
         add_ranking(name, match_ids, top_matches_count)
     except Exception:
-        return redirect(url_for("admin_panel", tab="rankings", error="Nie udało się dodać rankingu"))
+        app.logger.exception("Błąd dodawania rankingu")
+        return _admin_redirect("Nie udało się dodać rankingu", tab="rankings")
 
-    return redirect(url_for("admin_panel", tab="rankings", success="Ranking dodany"))
+    return _admin_redirect("Ranking dodany", "success", tab="rankings")
 
 
 @app.route("/admin/rankings/<int:ranking_id>", methods=["POST"])
@@ -617,17 +635,18 @@ def admin_update_ranking_route(ranking_id):
     top_matches_count = request.form.get("top_matches_count", type=int) or 0
 
     if not name:
-        return redirect(url_for("admin_panel", tab="rankings", error="Nazwa rankingu jest wymagana"))
+        return _admin_redirect("Nazwa rankingu jest wymagana", tab="rankings")
 
     try:
         updated = update_ranking(ranking_id, name, match_ids, top_matches_count)
     except Exception:
-        return redirect(url_for("admin_panel", tab="rankings", error="Nie udało się zapisać rankingu"))
+        app.logger.exception("Błąd zapisu rankingu")
+        return _admin_redirect("Nie udało się zapisać rankingu", tab="rankings")
 
     if not updated:
-        return redirect(url_for("admin_panel", tab="rankings", error="Nie znaleziono rankingu"))
+        return _admin_redirect("Nie znaleziono rankingu", tab="rankings")
 
-    return redirect(url_for("admin_panel", tab="rankings", success="Ranking zapisany"))
+    return _admin_redirect("Ranking zapisany", "success", tab="rankings")
 
 
 @app.route("/admin/rankings/<int:ranking_id>/delete", methods=["POST"])
@@ -635,12 +654,12 @@ def admin_update_ranking_route(ranking_id):
 def admin_delete_ranking_route(ranking_id):
     ranking = get_ranking(ranking_id)
     if ranking is None:
-        return redirect(url_for("admin_panel", tab="rankings", error="Nie znaleziono rankingu"))
+        return _admin_redirect("Nie znaleziono rankingu", tab="rankings")
     if ranking["match_count"] > 0:
-        return redirect(url_for("admin_panel", tab="rankings", error="Nie można usunąć rankingu z przypisanymi zawodami"))
+        return _admin_redirect("Nie można usunąć rankingu z przypisanymi zawodami", tab="rankings")
     if not delete_ranking(ranking_id):
-        return redirect(url_for("admin_panel", tab="rankings", error="Nie udało się usunąć rankingu"))
-    return redirect(url_for("admin_panel", tab="rankings", success="Ranking usunięty"))
+        return _admin_redirect("Nie udało się usunąć rankingu", tab="rankings")
+    return _admin_redirect("Ranking usunięty", "success", tab="rankings")
 
 
 @app.route("/admin/users", methods=["GET"])
@@ -655,10 +674,15 @@ def admin_users_list():
 def admin_create_user():
     """Create a new user."""
     username = request.form.get("username", "").strip()
-    password = request.form.get("password", "").strip()
+    # Bez strip(): logowanie porównuje hasło dokładnie tak, jak je wpisano
+    password = request.form.get("password", "")
     
     if not username or not password:
         return redirect(url_for("admin_panel"))
+    
+    error = _password_error(password)
+    if error:
+        return _admin_redirect(error, tab="users")
     
     try:
         add_user(username, password)
@@ -688,39 +712,43 @@ def admin_change_password():
     
     # Validate inputs
     if not current_pwd or not new_pwd or not confirm_pwd:
-        return redirect(url_for("admin_panel") + "?tab=users&error=Puste+pola")
+        return _admin_redirect("Puste pola", tab="users")
     
     if new_pwd != confirm_pwd:
-        return redirect(url_for("admin_panel") + "?tab=users&error=Has%C5%82a+nie+zgadzaj%C4%85+si%C4%99")
+        return _admin_redirect("Hasła nie zgadzają się", tab="users")
+    
+    error = _password_error(new_pwd)
+    if error:
+        return _admin_redirect(error, tab="users")
     
     # Check session
     if not isinstance(username, str) or not username:
-        print(f"[ERROR] Zmiana hasła: brak username w sesji. user_id={raw_user_id}")
-        return redirect(url_for("admin_panel") + "?tab=users&error=B%C5%82%C4%85d+sesji")
+        app.logger.error("Zmiana hasła: brak username w sesji. user_id=%s", raw_user_id)
+        return _admin_redirect("Błąd sesji", tab="users")
 
     if not isinstance(raw_user_id, (int, str)):
-        print(f"[ERROR] Zmiana hasła: brak user_id w sesji. username={username}")
-        return redirect(url_for("admin_panel") + "?tab=users&error=B%C5%82%C4%85d+sesji")
+        app.logger.error("Zmiana hasła: brak user_id w sesji. username=%s", username)
+        return _admin_redirect("Błąd sesji", tab="users")
 
     try:
         user_id = int(raw_user_id)
     except (TypeError, ValueError):
-        print(f"[ERROR] Zmiana hasła: nieprawidłowy user_id w sesji. username={username}, user_id={raw_user_id}")
-        return redirect(url_for("admin_panel") + "?tab=users&error=B%C5%82%C4%85d+sesji")
+        app.logger.error("Zmiana hasła: nieprawidłowy user_id w sesji. username=%s", username)
+        return _admin_redirect("Błąd sesji", tab="users")
     
     # Verify current password
     verify_result = verify_user(username, current_pwd)
     if verify_result is None:
-        return redirect(url_for("admin_panel") + "?tab=users&error=Nieprawid%C5%82owe+has%C5%82o")
+        return _admin_redirect("Nieprawidłowe hasło", tab="users")
     
     # Update password
     if change_password(user_id, new_pwd):
         # Bieżąca sesja zostaje, pozostałe tracą ważność
         session["token"] = get_session_token(user_id)
-        return redirect(url_for("admin_panel") + "?tab=users&success=Has%C5%82o+zmienione")
+        return _admin_redirect("Hasło zmienione", "success", tab="users")
     else:
         app.logger.error("Zmiana hasła nie powiodła się. user_id=%s", user_id)
-        return redirect(url_for("admin_panel") + "?tab=users&error=Nie+uda%C5%82o+si%C4%99+zmieni%C4%87+has%C5%82a")
+        return _admin_redirect("Nie udało się zmienić hasła", tab="users")
 
 
 # ---------------------------------------------------------------------------

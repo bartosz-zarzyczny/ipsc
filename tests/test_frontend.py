@@ -54,7 +54,8 @@ def page(browser):
 
 def _open(page, url):
     page.goto(url, wait_until="load")
-    if not page.evaluate("typeof bootstrap !== 'undefined'"):
+    # Strona logowania nie ma skryptów
+    if not page.evaluate("!document.querySelector('script[src]') || typeof bootstrap !== 'undefined'"):
         if any("integrity" in error for error in page.errors):
             pytest.fail(f"zasób z CDN odrzucony przez SRI: {page.errors}")
         pytest.skip("brak dostępu do CDN")
@@ -100,4 +101,39 @@ def test_hostile_names_do_not_execute(server, page):
         ) == sorted([XSS, quoted])
         page.wait_for_timeout(300)
         assert page.evaluate("window.__xss") is None
+    assert page.errors == []
+
+
+# --- P1.6 / P1.10 -----------------------------------------------------------
+
+def _log_in(page, server):
+    db.add_user("przegladarka", "haslo-testowe")
+    _open(page, f"{server}/admin/login")
+    page.fill("input[name=username]", "przegladarka")
+    page.fill("input[name=password]", "haslo-testowe")
+    page.click("button[type=submit]")
+    page.wait_for_url(f"{server}/admin")
+
+
+def test_delete_confirmation_survives_quotes_and_messages_show(server, page):
+    from app import limiter
+    limiter.reset()
+    name = "Men's \\ \"Cup\""
+    db.add_ranking(name, [])
+    db.add_user(name, "haslo-testowe")
+    _log_in(page, server)
+
+    questions = []
+    page.on("dialog", lambda d: (questions.append(d.message), d.dismiss()))
+    for tab in ("rankings", "users"):
+        _open(page, f"{server}/admin?tab={tab}")
+        row = page.locator(f"#{tab} tbody tr", has_text=name)
+        row.locator("button[title=\"Usuń\"]").click()
+    assert len(questions) == 2 and all(name in q for q in questions)
+
+    page.click("#rankings-tab")
+    page.fill("#rankings input[name=name]", "Nowa liga")
+    page.click("#rankings button[type=submit]:has-text(\"Dodaj ranking\")")
+    page.wait_for_selector(".alert-success:has-text(\"Ranking dodany\")")
+    page.wait_for_selector("#rankings.active")
     assert page.errors == []
