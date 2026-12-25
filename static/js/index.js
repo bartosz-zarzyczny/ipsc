@@ -16,7 +16,8 @@ async function loadTranslations(lang) {
     document.cookie = `language=${lang}; max-age=31536000; path=/`;
     
     // Update HTML language attribute
-    document.documentElement.lang = lang;
+    // 'cz' to nasz kod pliku tłumaczeń; standardowy kod języka to 'cs'
+    document.documentElement.lang = lang === 'cz' ? 'cs' : lang;
     
     // Update all UI text
     updateUIText();

@@ -138,7 +138,9 @@ def _save_match_form(with_level: bool):
     try:
         ranking_ids = [int(value) for value in request.form.getlist("ranking_ids")]
         multiplier = float(request.form.get("multiplier", "").strip() or 1.0)
-        level = int(request.form.get("level", "").strip() or 1) or 1 if with_level else None
+        level = int(request.form.get("level", "").strip() or 1) if with_level else None
+        if level is not None and not 1 <= level <= 5:
+            raise ValueError("poziom spoza zakresu 1-5")
         if not math.isfinite(multiplier):
             raise ValueError("mnożnik spoza zakresu")
     except ValueError:

@@ -200,3 +200,13 @@ def test_competitor_edit_can_clear_category(admin_client, sent, expected):
 
     assert res.status_code == 200
     assert db.get_match(match_id)["competitors"][0]["category"] == expected
+
+
+@pytest.mark.parametrize("level", ["0", "6"])
+def test_level_outside_1_5_is_rejected(admin_client, level):
+    match_id = db.save_match(_match([], {}, level=2))
+
+    admin_client.post("/admin/matches/update", data={"match_id": match_id, "level": level})
+
+    assert db.get_match(match_id)["match"]["level"] == 2
+    assert f'value="{level}">Level' not in admin_client.get("/admin").get_data(as_text=True)
