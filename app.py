@@ -61,6 +61,7 @@ from database import (
     update_standard_division,
     delete_standard_division,
     init_standard_divisions_from_json,
+    DEFAULT_DIVISIONS,
     apply_division_mappings,
     is_valid_color,
     get_session_token,
@@ -157,30 +158,9 @@ def _ensure_standard_divisions_exist():
         logger.info("Dywizje już istniejące: %d pozycji", len(existing))
         return existing
     
-    # Domyślne dywizje
-    default_divisions = [
-        {"id": 1, "name": "Modified"},
-        {"id": 2, "name": "Open"},
-        {"id": 3, "name": "Standard"},
-        {"id": 4, "name": "Standard Manual"},
-        {"id": 5, "name": "Classic"},
-        {"id": 6, "name": "Rewolwer"},
-        {"id": 7, "name": "Mini Rifle"},
-        {"id": 8, "name": "Optics"},
-        {"id": 9, "name": "PC Optic"},
-        {"id": 10, "name": "Production"},
-        {"id": 11, "name": "Production Optics"},
-        {"id": 12, "name": "Mini Rifle Open"},
-        {"id": 13, "name": "Mini Rifle Standard"},
-        {"id": 14, "name": "PCC Optics"},
-        {"id": 15, "name": "PCC Standard"},
-        {"id": 16, "name": "Karabin Open"},
-        {"id": 17, "name": "Karabin Standard"},
-    ]
-    
-    logger.info("Baza nowa - wpisuję %d domyślnych dywizji", len(default_divisions))
-    init_standard_divisions_from_json(default_divisions)
-    return default_divisions
+    logger.info("Baza nowa - wpisuję %d domyślnych dywizji", len(DEFAULT_DIVISIONS))
+    init_standard_divisions_from_json(DEFAULT_DIVISIONS)
+    return DEFAULT_DIVISIONS
 
 _ensure_standard_divisions_exist()
 
