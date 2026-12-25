@@ -209,3 +209,31 @@ def test_translations_are_served_as_static_files(client, lang):
     assert response.status_code == 200
     assert isinstance(response.get_json(), dict)
     response.close()
+
+
+# ---------------------------------------------------------------------------
+# Kontrakt błędów (PLAN.md P3.1, ADR 004)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("method,url", [
+    ("get", "/api/matches/999"),
+    ("delete", "/api/matches/999"),
+    ("get", "/api/rankings/999"),
+    ("get", "/api/rankings/999/standings"),
+    ("get", "/admin/api/competitors/999"),
+    ("delete", "/admin/api/competitors/999/1"),
+])
+def test_missing_resource_error_has_code(admin_client, method, url):
+    response = getattr(admin_client, method)(url)
+
+    assert response.status_code == 404
+    _validate(response.get_json(), "error.json")
+    assert response.get_json()["code"] == "not_found"
+
+
+def test_unauthenticated_ajax_error_has_code(client):
+    response = client.delete("/api/matches/1", headers={"X-Requested-With": "XMLHttpRequest"})
+
+    assert response.status_code == 401
+    _validate(response.get_json(), "error.json")
+    assert response.get_json()["code"] == "auth_required"

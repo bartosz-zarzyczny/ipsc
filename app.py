@@ -181,7 +181,7 @@ def admin_required(f):
         if not _session_is_valid():
             session.clear()
             if request.is_json or request.headers.get("X-Requested-With") == "XMLHttpRequest":
-                return jsonify({"error": "Wymagane zalogowanie"}), 401
+                return _error_response("Wymagane zalogowanie", "auth_required", 401)
             return redirect(url_for("admin_login"))
         return f(*args, **kwargs)
     return decorated
@@ -409,7 +409,7 @@ def api_get_match(match_id):
     """Zwraca dane zapisanych zawodów (z aplikowanymi mapowaniami dywizji)."""
     result = get_match(match_id)
     if result is None:
-        return jsonify({"error": "Nie znaleziono zawodów"}), 404
+        return _error_response("Nie znaleziono zawodów", "not_found", 404)
     result["match"]["id"] = match_id
     
     # Aplikuj mapowania dywizji
@@ -424,7 +424,7 @@ def api_delete_match(match_id):
     """Usuwa zapisane zawody."""
     if delete_match(match_id):
         return jsonify({"ok": True})
-    return jsonify({"error": "Nie znaleziono zawodów"}), 404
+    return _error_response("Nie znaleziono zawodów", "not_found", 404)
 
 
 @app.route("/api/rankings")
@@ -465,7 +465,7 @@ def api_get_ranking(ranking_id):
     """Zwraca dane zapisanego rankingu wraz z zawodami (z mnożnikami)."""
     result = get_ranking(ranking_id)
     if result is None:
-        return jsonify({"error": "Nie znaleziono rankingu"}), 404
+        return _error_response("Nie znaleziono rankingu", "not_found", 404)
     
     result["matches"] = _load_ranking_matches(result)
     return jsonify(result)
@@ -759,7 +759,7 @@ def admin_get_competitors(match_id):
     """Get all competitors for a match."""
     match_data = get_match(match_id)
     if match_data is None:
-        return jsonify({"error": "Nie znaleziono zawodów"}), 404
+        return _error_response("Nie znaleziono zawodów", "not_found", 404)
     
     competitors = match_data.get("competitors", [])
     # Zwróć tylko potrzebne pola
@@ -816,7 +816,7 @@ def admin_delete_competitor(match_id, comp_id):
     if delete_competitor_from_match(match_id, comp_id):
         return jsonify({"ok": True, "message": "Zawodnik usunięty"})
     else:
-        return jsonify({"error": "Nie znaleziono zawodnika"}), 404
+        return _error_response("Nie znaleziono zawodnika", "not_found", 404)
 
 
 # ---------------------------------------------------------------------------
