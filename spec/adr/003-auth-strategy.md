@@ -81,6 +81,17 @@ Wszystkie formularzowe `POST`/`PUT`/`DELETE` wymagają tokenu CSRF. Wyłączane 
 - Nowe hasło ustawiane w panelu ma co najmniej 8 znaków (`MIN_PASSWORD_LENGTH`).
   Istniejące krótsze hasła nadal działają — warto je zmienić.
 
+### 6. Nagłówki bezpieczeństwa i zasoby z CDN
+
+Każda odpowiedź ma `Content-Security-Policy` (bez obcych źródeł poza cdn.jsdelivr.net
+i cdnjs.cloudflare.com, `frame-ancestors 'none'`), `X-Frame-Options: DENY`,
+`X-Content-Type-Options: nosniff` i `Referrer-Policy: same-origin`. `script-src` zawiera
+`'unsafe-inline'`, bo skrypty są wbudowane w szablony — CSP nie zastępuje escapowania;
+usunięcie go wymaga przeniesienia JS do `static/` (PLAN.md P3.6).
+
+Zasoby z CDN mają `integrity` (SRI). Zmiana wersji biblioteki wymaga nowego skrótu
+z pobranego pliku.
+
 ## Zasady wynikające z tej decyzji
 
 1. **`SECRET_KEY` z env** — losowy klucz tylko poza `FLASK_ENV=production`.

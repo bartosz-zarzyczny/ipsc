@@ -163,3 +163,32 @@ def test_csv_export_neutralises_formulas(server, page):
         for column in ("Zawodnik", "Dywizja"):
             values = sorted(row[header.index(column)] for row in rows)
             assert values == sorted("'" + name for name in formulas)
+
+
+# --- P1.12 ------------------------------------------------------------------
+
+def test_pages_work_under_csp(server, page):
+    from app import limiter
+    limiter.reset()
+    match_id = _save_match([_competitor(1, "Kowalski Jan", "Open")])
+    ranking_id = db.add_ranking("Liga", [match_id])
+
+    for query in (f"match={match_id}", f"ranking={ranking_id}"):
+        _open(page, f"{server}/?{query}")
+        page.wait_for_selector("#overall-body tr")
+        page.evaluate("document.fonts.load('16px bootstrap-icons')")
+        with page.expect_download() as download:
+            page.click("button[onclick='downloadPDF()']")
+        with open(download.value.path(), "rb") as f:
+            assert f.read(5) == b"%PDF-"
+
+    _log_in(page, server)
+    page.click("#competitors-tab")
+    page.select_option("#competitorsMatchSelect", str(match_id))
+    page.wait_for_selector("#competitorsList input")
+    page.click("#divisions-tab")
+    page.select_option("#divisionsMatchSelect", str(match_id))
+    page.wait_for_selector("#divisionsMappingList tr")
+    page.click("#standard-divisions-tab")
+    page.wait_for_selector("#standardDivisionsTable button")
+    assert page.errors == []

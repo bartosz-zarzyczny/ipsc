@@ -1,7 +1,12 @@
 """Testy zabezpieczeń (PLAN.md P1)."""
+import re
+from pathlib import Path
+
 import pytest
 
 import database as db
+
+TEMPLATES = Path(__file__).resolve().parent.parent / "templates"
 
 BAD_COLORS = [
     'red;" onmouseover="alert(1)',
@@ -270,3 +275,25 @@ def test_names_are_not_placed_inside_inline_scripts(admin_client):
     handlers = [part.split('"')[0] for part in page.split('onsubmit="')[1:]]
     assert handlers
     assert not any("alert(1)" in handler for handler in handlers)
+
+
+# --- P1.12 ------------------------------------------------------------------
+
+@pytest.mark.parametrize("template", ["index.html", "admin.html", "admin_login.html"])
+def test_every_external_resource_has_integrity(template):
+    html = (TEMPLATES / template).read_text(encoding="utf-8")
+    tags = re.findall(r'<(?:script\s[^>]*src|link\s[^>]*href)="https?://[^>]*>', html)
+
+    assert tags
+    for tag in tags:
+        assert re.search(r'integrity="sha(256|384|512)-[A-Za-z0-9+/=]+"', tag), tag
+        assert 'crossorigin="anonymous"' in tag, tag
+
+
+@pytest.mark.parametrize("path", ["/", "/admin/login", "/api/matches"])
+def test_security_headers(client, path):
+    headers = client.get(path).headers
+
+    assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
+    assert headers["X-Frame-Options"] == "DENY"
+    assert headers["X-Content-Type-Options"] == "nosniff"

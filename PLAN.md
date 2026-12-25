@@ -121,7 +121,8 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
   - Gdzie: [templates/index.html](templates/index.html#L1916), `downloadCSV()`
   - Poprawka: wartości tekstowe zaczynające się od `= + - @` poprzedzać apostrofem.
 
-- [ ] **P1.12 Skrypty z CDN bez SRI** 🔍
+- [x] **P1.12 Skrypty z CDN bez SRI** 🔍
+  - **Zrobione:** `integrity`/`crossorigin` (skróty z pobranych plików, zgodne z publikowanymi przez CDN), CSP, `X-Frame-Options`, `nosniff`, `Referrer-Policy`. CSP dopuszcza `'unsafe-inline'` (skrypty w szablonach) — do usunięcia po P3.6.
   - Gdzie: szablony HTML (Bootstrap, Bootstrap Icons, html2pdf). Dodać `integrity` i `crossorigin` albo serwować lokalnie; rozważyć nagłówki CSP i `X-Frame-Options`.
 
 ---

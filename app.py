@@ -112,6 +112,32 @@ MIN_PASSWORD_LENGTH = 8
 
 init_db()
 
+# Skrypty i style w szablonach są wbudowane w HTML, stąd 'unsafe-inline'. CSP
+# ogranicza mimo to źródła zewnętrzne, wysyłkę formularzy i osadzanie w ramkach.
+SECURITY_HEADERS = {
+    "Content-Security-Policy": "; ".join((
+        "default-src 'self'",
+        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com",
+        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net",
+        "font-src 'self' data: https://cdn.jsdelivr.net",
+        "img-src 'self' data: blob:",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+    )),
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+}
+
+
+@app.after_request
+def _add_security_headers(response):
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    return response
+
 # Dane dywizji są teraz w bazie danych (tabela standard_divisions)
 # Zdedykowana funkcja do zapewnienia że są zawsze dostępne
 def _ensure_standard_divisions_exist():
