@@ -1,823 +1,305 @@
 # IPSC — IPSC Results
 
-A tool for extracting and viewing IPSC shooting competition results from WinMSS `.cab` files.
+A web application that publishes IPSC shooting match results from WinMSS `.cab` files: match results, a ranking across several matches, CSV and PDF export. It is for organizers who want to upload the WinMSS file and give competitors a link.
 
-## Project Structure
+Other languages: [Polski](README.md) · [Čeština](README_CZ.md) · [Deutsch](README_DE.md) · [Français](README_FR.md)
 
+## Quick start (Docker)
+
+```bash
+cp .env_copy .env
+python3 -c "import secrets; print(secrets.token_hex(32))"   # paste the result into .env after SECRET_KEY=
+docker compose up -d --build
+docker compose logs | grep "Hasło startowe"                 # password of the admin user
 ```
-├── WinMSS.cab                    # File with competition data (WinMSS export)
-├── data/                         # Folder with database and configuration (persistent in Docker)
-│   ├── config.json               # Auto-generated instance configuration
-│   └── {instance_id}.db          # SQLite database (uniquely named for each instance)
-├── winmss_results.py             # CLI script – results in terminal / CSV export
-├── app.py                        # Flask server – browser UI
-├── database.py                   # Database layer (ORM)
-├── docker-compose.yml            # Docker Compose configuration
-├── Dockerfile                    # Container specification
-├── .env                          # Environment variables (SECRET_KEY – do NOT commit to repo)
-├── .env_copy                     # Template for .env (copy as .env and fill in)
-├── static/i18n/                  # Translation files (multilingual support)
-└── templates/
-    ├── index.html                # Frontend (results browser)
-    ├── admin.html                # Admin panel (competitions + rankings + users)
-    └── admin_login.html          # Login form
-```
+
+1. Open `http://localhost:3000/admin` and log in as `admin`.
+2. Change the password (**Użytkownicy** / Users tab).
+3. Create a ranking (**Ranking** tab), then upload the `.cab` file (**Zawody** / Matches tab).
+4. Results are public at `http://localhost:3000/`.
 
 ## Requirements
 
-- **Python 3.9+**
-- **Flask** — `pip install flask`
-- **cabextract** — for extracting `.cab` files
-  ```bash
-  brew install cabextract   # macOS
-  ```
+| How you run it | Requirements |
+|---|---|
+| Docker (recommended) | Docker with Docker Compose |
+| Locally | Python 3.10+ and a `.cab` extraction tool: on Windows the built-in `expand.exe` is enough, on Linux and macOS you need `cabextract` (`sudo apt install cabextract`, `brew install cabextract`) |
 
-## Running the Application
+The browser loads Bootstrap, icons and html2pdf from a CDN (cdn.jsdelivr.net, cdnjs.cloudflare.com), so it needs internet access.
 
-### Locally (without Docker)
+## Running locally
 
 ```bash
-python3 app.py
-# → browser will open at http://localhost:5000
+pip install -r requirements.txt
+python3 app.py          # Windows: python app.py
 ```
 
-### In Docker Container
+The application listens on port **5000** on all interfaces (so it is visible on your local network) and opens the browser. This is the Flask development server; use Docker to publish the application on the internet.
 
-#### Option 1: Docker Compose (recommended)
+The `.env` file is not read here. Without the `SECRET_KEY` variable the application generates a random key at startup, so you have to log in again after a restart. The initial password is printed in the terminal in a line containing "Hasło startowe".
+
+## Running in Docker
+
+The container runs `gunicorn` (1 worker, 4 threads) as a non-root user (UID 10001). Do not add workers: the login attempt limit is counted in the memory of a single process.
+
+### Docker Compose
 
 ```bash
-# Default instance – port 3000, default container name
-docker-compose up --build
-
-# Or in background
-docker-compose up -d
+docker compose up -d --build   # start in the background
+docker compose logs -f         # logs
+docker compose down            # stop
 ```
 
-**Running multiple instances on one VPS:**
+The application is available on port **3000**. Data goes to `./data` on the host. On Linux these files end up owned by UID 10001 — if you later want to run the application without Docker on the same data, restore the owner (`sudo chown -R "$USER" data`).
 
-To avoid conflicts between instances, use the `-p` flag (project-name). Each project must have a unique name:
-
-```bash
-# Instance 1 – port 3001, project ipsc1
-CONTAINER_NAME=ipsc-app-1 PORT=3001 DATA_DIR=./data-3001 docker-compose -p ipsc1 up -d
-
-# Instance 2 – port 3002, project ipsc2
-CONTAINER_NAME=ipsc-app-2 PORT=3002 DATA_DIR=./data-3002 docker-compose -p ipsc2 up -d
-
-# Instance 3 – port 3003, project ipsc3
-CONTAINER_NAME=ipsc-app-3 PORT=3003 DATA_DIR=./data-3003 docker-compose -p ipsc3 up -d
-```
-
-**Managing instances:**
+### Without Compose
 
 ```bash
-# Display all running containers
-docker ps
-
-# Stop specific instance
-docker-compose -p ipsc1 down
-
-# View instance logs
-docker-compose -p ipsc1 logs -f
-
-# Restart specific instance
-docker-compose -p ipsc1 restart
-```
-
-**Why use `-p` flag:**
-
-The `-p` flag isolates each project with its containers, networks, and volumes. Without it, all instances share the same project-name, leading to conflicts and preventing multiple instances from running simultaneously.
-
-Each instance automatically creates:
-- Unique `config.json` (instance ID)
-- Unique database (`data/{instance_id}.db`)
-- Separate data without conflicts
-
-The database (`{instance_id}.db`) will be stored in the `./data/` directory on the host and **persists between restarts**.
-
-#### Option 2: Docker directly
-
-```bash
-# Build image
 docker build -t ipsc:latest .
-
-# Run container
-docker run -d \
-  --name ipsc-app \
-  -p 3000:5000 \
-  -v $(pwd)/data:/app/data \
-  ipsc:latest
-
-# Stop
-docker stop ipsc-app
-docker rm ipsc-app
+docker run -d --name ipsc-app -p 3000:5000 \
+  -v "$(pwd)/data:/app/data" --env-file .env ipsc:latest
+docker logs ipsc-app 2>&1 | grep "Hasło startowe"
 ```
 
-#### Environment Variables
+The image sets `FLASK_ENV=production`, so it does not start without `SECRET_KEY`.
 
-In `docker-compose.yml` you can customize:
+### Several instances on one server
 
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `PORT` | Host port for mapping | `3000` |
-| `DATA_DIR` | Data directory for database | `./data` |
-| `CONTAINER_NAME` | Docker container name | `ipsc-app` |
-| `SECRET_KEY` | Flask session key (**required**) | — no default; set in `.env` |
-
-**Example:**
-```bash
-CONTAINER_NAME=my-app PORT=8080 DATA_DIR=./data-custom SECRET_KEY="my-super-secret-key" docker-compose up -d
-```
-
-**How to generate `SECRET_KEY` for `.env`:**
-```bash
-openssl rand -hex 32
-# or
-python3 -c "import secrets; print(secrets.token_hex(32))"
-```
-
-Then put the result into `.env` in this format:
-```dotenv
-SECRET_KEY=your_generated_value_here
-```
-
-## CLI Script (`winmss_results.py`)
-
-Extracts data from `.cab` file and displays results in terminal.
+Each instance needs its **own data directory**, port, container name and project name (`-p`). Without a separate `DATA_DIR` the instances would share one database.
 
 ```bash
-# Overall summary + tables per division
-python3 winmss_results.py
-
-# Overall summary only
-python3 winmss_results.py --overall
-
-# With stage details
-python3 winmss_results.py --stages
-
-# Ranking per stage (A/B/C/D/M/PE)
-python3 winmss_results.py --stage-detail
-
-# Export to CSV (Excel compatible)
-python3 winmss_results.py --csv results.csv
-
-# Different .cab file
-python3 winmss_results.py other_match.cab --csv results.csv
+CONTAINER_NAME=ipsc-app-1 PORT=3001 DATA_DIR=./data-1 docker compose -p ipsc1 up -d
+CONTAINER_NAME=ipsc-app-2 PORT=3002 DATA_DIR=./data-2 docker compose -p ipsc2 up -d
+docker compose -p ipsc1 logs -f
 ```
 
-## Web Interface (`app.py`)
+Browsers do not separate cookies by port: on the same host name, logging in to one instance logs you out of the other.
 
-### Admin Login Panel
+## Environment variables
 
-Access to the admin panel requires login.
+| Variable | Default | Description |
+|---|---|---|
+| `SECRET_KEY` | none | Key that signs the session. **Required** with `FLASK_ENV=production` (Docker). |
+| `FLASK_ENV` | `production` in Docker | `production` makes `SECRET_KEY` mandatory. |
+| `SESSION_COOKIE_SECURE` | `0` | `1` only if the application is reachable over HTTPS only. |
+| `SESSION_LIFETIME_HOURS` | `12` | The session expires after this many hours without activity. |
+| `TRUSTED_PROXY_COUNT` | `0` | Number of reverse proxies in front of the application. |
+| `PORT` | `3000` | Compose only: host port. |
+| `DATA_DIR` | `./data` | Compose only: host directory mounted as `/app/data`. |
+| `CONTAINER_NAME` | `ipsc-app` | Compose only: container name. |
+| `GUNICORN_CMD_ARGS` | none | Image only: extra gunicorn options (they do not override the options in the `Dockerfile` `CMD`). Compose does not pass this variable. |
 
-**Default account:**
-- **Username:** `bartek`
-- **Password:** `IP$c2023` (CHANGE IT AFTER FIRST LOGIN!)
+Compose reads variables from the `.env` file next to `docker-compose.yml`. Do not commit that file.
 
-User accounts are stored in SQLite database (`{instance_id}.db`) with PBKDF2-SHA256 protection.
+### Reverse proxy
 
-### Main Page — Results Browser
+Set `TRUSTED_PROXY_COUNT=1` (or the number of proxies) and make the proxy pass the `Host`, `X-Forwarded-For` and `X-Forwarded-Proto` headers. Without it all users share one login limit. With HTTPS also set `SESSION_COOKIE_SECURE=1`. The application accepts files up to 100 MB — the proxy may need a higher limit of its own.
 
-#### Basic Features
-- **Match selection** — list of saved matches in database; click loads results
-- **Match header** — name, date, level (L1/L2/L3), number of stages and competitors
-- **Podium** — top 3 cards with Hit Factor / points / time
-- **Overall standings** — sortable table of all competitors; click row expands stage details (A/B/C/D/M/PE, HF, % in division)
-- **Divisions tab** — separate tables per division with ranking and % to division leader
-- **Stages tab** — ranking on selected stage with colored shooting columns; percentages calculated within divisions
+## Public interface (`/`)
 
-#### New Features
+- **Ranking** (default) and **Matches** tabs. Light and dark theme (follows the device setting by default).
+- Divisions as tabs (the largest one first) or "All divisions"; search box and category filter. With a category selected, percentages are calculated against the best in that category.
+- Ranking view: a table with the result of each match and the total; results not counted in the total are struck through.
+- Match view: results table (▸ shows a competitor's stages) and a per-stage view.
+- Clicking a competitor adds them to the comparison chart (up to 3).
+- **Copy URL** — a link with the parameters `match` or `ranking`, `div` (`*` = all), `cat`, `search`, `view`.
+- **CSV** export (UTF-8 with BOM) and **PDF** export (A4 portrait, a table per division); both respect the filters.
+- The previous look of the page stays at `/klasyczny` for a transition period.
+- Interface languages: PL, EN, DE, CZ, FR — see [MULTILINGUALITY_ENG.md](MULTILINGUALITY_ENG.md). The admin panel and server messages are in Polish.
 
-**🌐 Multilingual Support**
-- Language selector in top right corner (PL, EN, DE, FR, CZ)
-- Automatic interface translation
-- Language files in `static/i18n/` folder
+## Admin panel (`/admin`)
 
-**🔍 Advanced Filtering**
-- **Search** — by competitor's last name or first name
-- **Division filter** — ability to select one or multiple divisions simultaneously
-- **Category filter** — Senior / Super Senior / Grand Senior / Junior / Lady / Senior Lady
-- **Scope** — filters work on all tabs (Overall, Divisions, Stages)
-- **Automatic recalculation** — percentages recalculated for filtered group
+The panel has a side menu (at the top on phones). Import has three steps: **1. Plik** (file) → **2. Dywizje** (divisions: preview and pasted results) → **3. Publikacja** (summary and **Importuj**). Ranking table columns carry the match names (up to 3 lines, full name on mouse over).
 
-**📊 Results Export**
-- **📄 PDF Export** — new PDF generation functionality
-  - Divided by divisions (each division on separate page)
-  - Colored division headers (Open-red, Standard-blue, Modified-green)
-  - Landscape orientation for better readability
-  - Highlighting of places 1-3 (gold/silver/bronze)
-  - Support for both individual matches and rankings
-- **📊 CSV Export** — generated browser-side, Excel compatible (UTF-8 with BOM)
+### Login and accounts
 
-**🎨 Division Coloring**
-- Standard IPSC colors for divisions throughout interface
-- Visual division distinction in tables and headers
+On first start an `admin` account with a random password is created; the password is printed once in the log in a line containing "Hasło startowe". New passwords need at least 8 characters. Logging in is limited to 10 attempts per minute from one address. All accounts have the same permissions.
 
-### Admin Panel
+> **Is your instance based on the old documentation?** Earlier READMEs listed a fixed default account with a password. If that account still exists, change the password or delete the account — it remains in the git history, so treat it as disclosed.
 
-Available at `/admin` — requires login.
+### Tabs
 
-#### Tab: Matches
-- **File upload** — drag & drop or click on form; automatic detection of `WinMSS.cab` in current directory
-- **Match list** — table of all saved matches (ID, name, date, level)
-- **Delete matches** — buttons to delete individual matches from database
+The panel is in Polish; the Polish tab name is given first.
 
-#### Tab: Competitors
-- **Edit competitor data** — select matches, then edit for each competitor:
-  - First and last name
-  - Category (Senior / Super Senior / Grand Senior / Junior / Lady / Senior Lady)
-- **Competitor list** — tabular view of all competitors from matches
-- **Save changes** — "Save" button for each competitor, changes immediately affect rankings
+| Tab | What you can do |
+|---|---|
+| **Zawody** (Matches) | Upload a `.cab` file into a selected ranking (a ranking must exist first); edit the level, multiplier and ranking assignments; delete a match. |
+| **Ranking** | Add, edit and delete a ranking (only an empty one can be deleted); set the number of best matches (0 = all); merge and split competitors. |
+| **Zawodnicy** (Competitors) | Correct first name, last name and category (the category can also be cleared); remove a competitor from a match. |
+| **Użytkownicy** (Users) | Change your password, add and delete accounts (not the last one); see accounts that still store a SHA-256 password hash. |
+| **Mapowanie Dywizji** (Division mapping) | For a selected match, assign divisions from the file to standard ones, set a `#RRGGBB` colour, copy mappings from another match. |
+| **Edytowanie Dywizji** (Division editing) | Add, change and delete standard divisions (one used in a mapping cannot be deleted). |
 
-#### Tab: Rankings
-- **Add ranking** — ranking name + selection of multiple matches that form ranking group
-- **Edit ranking** — change name and assigned matches
-- **Delete ranking** — possible only when ranking has no assigned matches
-- **Rankings list** — view names, number of matches and full ranking assignments
+### Divisions on import
 
-#### ⚙️ Tab: Division Mapping (NEW!)
+A `.cab` file holds only a division number (`DivId`), and in pistol, PCC and mini rifle matches the same number may stand for different divisions. After **Dalej** (next) the panel shows a preview; nothing is saved until **Importuj** (import).
 
-New functionality allowing mapping of imported division names to standard IPSC divisions.
+- **Szablon dywizji** (division template) translates `DivId` into a division. The default is "Strzelba" (shotgun); the other one is "Pistolet / PCC / Mini Rifle".
+- **Wklej wyniki** (paste results, optional): on the full results page press Ctrl+A, Ctrl+C, then Ctrl+V in the field. Each competitor gets a division by first and last name (namesakes are told apart by time). A header with `Name` and `Div` columns is required. The text is not stored.
+- Priority: results → choice in the preview → template → default name.
+- Warnings (different firearm type, `DivId` missing from the template) do not block the import — the button changes to **Importuj mimo to** (import anyway).
+- **Zapisz jako szablon** (save as template) creates a template from the current assignment, or extends the one with that name.
+- "PC Optic" means "PCC Optics". Mini Rifle variants are merged into "Mini Rifle" when the match has only one of them. Your own choice of name is remembered.
+- Matches already imported: **Mapowanie Dywizji** → pick the match → "Szablon i wklejone wyniki". Saving removes that match's manual division assignments (colours stay).
+- Templates are edited on the same tab, in the "Szablony importu" card.
 
-**Features:**
-- **Match selection** — selector for matches to map divisions
-- **Automatic detection** — system automatically collects all unique division names from imported matches
-- **Standard mapping** — ability to assign each imported division to one of standard IPSC divisions
-- **Copy mappings** — ability to copy all mappings from one match to another
-- **Standard divisions** supported:
-  - **Pistols:** Open, Standard, Standard Manual, Modified, Classic, Revolver, Optics
-  - **Rifles:** Mini Rifle, Production, Production Optics, PCC Optics, PCC Standard
-  - **Shotgun:** Rifle Open, Rifle Standard
-  - **Specialized:** PC Optic
+### Merging and splitting competitors
 
-**API endpoints:**
-- `GET /admin/api/divisions-mapping` — get all mappings and available divisions
-- `POST /admin/api/divisions-mapping` — create/update/delete mapping
+WinMSS provides no permanent competitor identifier, so the ranking joins starts by name and division. You correct it in the **Ranking** tab, section "Łączenie i rozdzielanie zawodników" (merging and splitting competitors):
 
-**Benefits:**
-- Unification of division names between different matches
-- Better management of inter-match rankings
-- Automatic application of mappings in results and rankings
+- ticked starts are one person (for example a typo or a changed surname);
+- unticked starts from the same row are someone else (for example a namesake);
+- **Cofnij** (Undo) restores automatic matching;
+- **Do rozstrzygnięcia** (Needs review) marks a new start that matches several manually set persons or collides with another start in the same match.
 
-#### Tab: Users
-- **Change password** — form to change logged user's password (requires old password)
+### Regional competitor list settings
 
-## Competitor Data
+In a match's competitor list (**Zawodnicy** tab), people who are not on the [regional list](https://ipsc-pl.org/zawodnicy) are marked in violet. First and last names are compared (ignoring diacritics and order). Address and switch: "Lista zawodników regionu" on that tab; the settings are kept in `data/lista.json`. The server needs access to that site.
 
-| Field | Description |
-|-------|-------------|
-| Place | Overall ranking (based on HF) |
-| No | Start number |
-| Last Name First Name | Competitor data |
-| Division | Open / Standard / Standard Manual / Modified |
-| Category | Senior / Super Senior / Grand Senior / Junior / Lady / Senior Lady |
-| Points Total | Sum of points from all stages |
-| Time Total | Sum of times |
-| Overall HF | Hit Factor = points / time |
-| % Leader | Percentage to best HF |
+## How the ranking is calculated
 
-## Database (`database.py`)
+- Match score = points in division ÷ best in division × 100 × match multiplier (a multiplier of 0 is valid).
+- The total includes the N best results (0 = all).
+- A DSQ applies only to the match in which it happened. A competitor without any valid result drops out of the ranking.
+- Equal results share a place (1, 1, 3).
+- If different firearm types appear under one division name, the name gets a suffix, for example "Open (shotgun)".
 
-Application uses SQLite to store matches and manage users.
+Details (in Polish): [spec/flows/ranking-calculation.md](spec/flows/ranking-calculation.md).
 
-### New tables for division mapping
+## Importing from WinMSS
 
-```sql
-CREATE TABLE division_mappings (
-    id INTEGER PRIMARY KEY,
-    match_id INTEGER NOT NULL,
-    source_division TEXT NOT NULL,
-    mapped_division_id TEXT,
-    mapped_division_color TEXT,
-    created_at TEXT DEFAULT (datetime('now')),
-    updated_at TEXT DEFAULT (datetime('now')),
-    FOREIGN KEY (match_id) REFERENCES matches (id) ON DELETE CASCADE,
-    UNIQUE(match_id, source_division)
-)
+The archive must contain `THEMATCH.XML`, `MEMBER.XML`, `ENROLLED.XML`, `STAGE.XML`, `SCORE.XML`. Optional: `CLUB.XML`, `SQUAD.XML`. Other files are ignored. Limits: 100 MB uploaded file, 200 files and 100 MB after extraction, 120 s for extraction. Details (in Polish): [spec/flows/cab-parsing.md](spec/flows/cab-parsing.md).
+
+The match level is read from the name (for example "Level 2", "L3"); if it is not there, L1 is assumed.
+
+### Divisions (`DivId`)
+
+| DivId | Name | DivId | Name |
+|---|---|---|---|
+| 1 | Open | 8 | Classic |
+| 2 | Standard | 9 | Revolver |
+| 3 | Standard S2 | 10 | Open |
+| 4 | Modified | 11 | Standard |
+| 5 | Production | 12 | Standard Manual |
+| 6 | Production Optics | 13 | Modified |
+| 7 | Prod. Optics Carry | other | `Div<id>` |
+
+Only the shotgun divisions (10–13) have been checked against a real file. Names 1–9 are unverified. Dictionary: `DIVISION_NAMES` in `winmss_results.py`.
+
+### Categories (`CatId`)
+
+`0` none · `1` Lady · `2` Junior · `3` Senior · `4` Super Senior · `5` Super Junior · other `Cat<id>`. In the panel you can also set Grand Senior and Senior Lady.
+
+## CLI script
+
+```bash
+python3 winmss_results.py                        # WinMSS.cab from the current directory
+python3 winmss_results.py match.cab --overall    # overall standings only
+python3 winmss_results.py --stages               # with stage details
+python3 winmss_results.py --stage-detail         # ranking on each stage
+python3 winmss_results.py --csv results.csv      # CSV export
 ```
 
-**Fields in `division_mappings` table:**
-- **match_id** — match ID for which mapping applies
-- **source_division** — original division name from import
-- **mapped_division_id** — standard IPSC division ID
-- **mapped_division_color** — division color (hex)
+The CLI uses neither the database nor the mappings, and it does not use the match name to determine the level (it always shows L1).
 
-### Functions for managing division mapping
+## API
 
-- `get_division_mapping(match_id, source_division)` — get mapping for division
-- `set_division_mapping(match_id, source_division, mapped_id, color)` — set mapping
-- `get_all_division_mappings(match_id)` — get all mappings for match
-- `copy_division_mappings(source_match_id, target_match_id)` — copy mappings
-- `apply_division_mappings(data, match_id)` — apply mappings in results data
+Public (no login):
 
----
+| Method and path | Description |
+|---|---|
+| `GET /api/matches` | List of matches |
+| `GET /api/matches/{id}` | Match results |
+| `GET /api/rankings` | List of rankings |
+| `GET /api/rankings/{id}` | Ranking with match data |
+| `GET /api/rankings/{id}/standings?div=…&category=…` | Standings calculated by the server (`div` can be repeated) |
 
-## Latest Updates (2026)
+Require an administrator session (requests that change data also need a CSRF token):
 
-### v2.4 - Division Mapping and PDF Export
-- ✅ **PDF Export** — export results to PDF divided by divisions  
-- ✅ **Division Mapping** — intelligent mapping of imported divisions to IPSC standards
-- ✅ **Multilingual Support** — support for 5 languages (PL, EN, DE, FR, CZ)
-- ✅ **Division Coloring** — standard IPSC colors in interface
-- ✅ **Advanced Filtering** — multi-select filters for divisions and categories
-- ✅ **Automatic Recalculation** — percentages for filtered groups
+| Method and path | Description |
+|---|---|
+| `DELETE /api/matches/{id}` | Delete a match |
+| `GET`, `POST /admin/api/competitors/{matchId}` | List and edit competitors |
+| `DELETE /admin/api/competitors/{matchId}/{compId}` | Remove a competitor |
+| `GET`, `POST /admin/api/rankings/{id}/identities` | Persons in a ranking and merging them |
+| `DELETE /admin/api/rankings/{id}/identities/{groupId}` | Undo a merge |
+| `GET`, `POST /admin/api/divisions-mapping` | Division mappings |
+| `POST /admin/api/divisions-mapping/copy` | Copy mappings |
+| `GET`, `POST /admin/api/standard-divisions` | Standard divisions |
+| `PUT`, `DELETE /admin/api/standard-divisions/{id}` | Change and delete a division |
+| `POST /admin/api/import/preview` | Import preview (saves nothing) |
+| `POST /admin/api/matches/{id}/divisions` | Template and pasted results for a saved match |
+| `GET`, `POST /admin/api/import-templates` | Import templates |
+| `PUT`, `DELETE /admin/api/import-templates/{id}` | Change and delete a template |
+| `DELETE /admin/api/division-aliases` | Forget a remembered division name |
+| `POST /admin/config/region-list` | Regional competitor list settings |
 
-## Multilingual Support
+Panel forms (`/admin/...`) and the full contracts are described in [spec/openapi.yaml](spec/openapi.yaml). JSON errors have the form `{"error": "…", "code": "…"}`.
 
-The application supports dynamic language switching without page reload. Available languages:
+## Data and backups
 
-- 🇵🇱 Polish
-- 🇬🇧 English  
-- 🇩🇪 German
-- 🇨🇿 Czech
-- 🇫🇷 French
+```
+data/
+├── config.json          # instance_id generated on first start
+└── {instance_id}.db     # SQLite database (WAL mode)
+```
 
-Detailed documentation on multilingual implementation is available in [MULTILINGUALITY_ENG.md](MULTILINGUALITY_ENG.md).
+Back up the whole data directory while the application is stopped (in WAL mode `-wal` and `-shm` files sit next to the database). The database and `.cab` files contain personal data.
+
+| Table | Contents |
+|---|---|
+| `users` | Accounts; passwords as PBKDF2-SHA256 (old SHA-256 hashes are replaced at login) |
+| `matches` | Metadata (`name`, `date`, `level`, `multiplier`) and results in `data_json` |
+| `rankings`, `ranking_matches` | Rankings and their matches |
+| `ranking_identities` | Manual merging of competitors: key (`ranking_id`, `match_id`, `comp_id`), `group_id` |
+| `standard_divisions` | Standard divisions |
+| `division_mappings` | Key (`match_id`, `source_division`), `mapped_division_id`, `color` |
+| `import_templates`, `template_divisions` | Import templates (`DivId` → division) |
+| `division_aliases` | Division names remembered from pasted results |
+
+The schema version (currently 3) is stored in `PRAGMA user_version`; migrations run automatically at startup. A new database gets these divisions: Modified, Open, Standard, Standard Manual, Classic, Rewolwer, Mini Rifle, Optics, Production, Production Optics, Mini Rifle Open, Mini Rifle Standard, PCC Optics, PCC Standard, Karabin Open, Karabin Standard, PC Iron.
+
+## Upgrading from an older version
+
+1. Back up the `data/` directory.
+2. Set `SECRET_KEY` (required in Docker) and rebuild the image: `docker compose up -d --build`. The default Compose port is 3000.
+3. The database migrates automatically. Everyone has to log in again.
+4. Check old imports: names with entities (such as `&apos;`) — upload the file again; wrong level — fix it in the panel; empty matches — delete them. A re-import creates a new match: you have to assign it, map its divisions and repeat manual competitor merging.
+5. Change the password if the instance uses the login data from the old documentation.
+
+Removed paths: `/api/set-language`, `/api/translations`, `/api/analyze`, `/api/analyze-local`, `/api/check-local`. Translations are at `/static/i18n/{lang}.json`, files are uploaded in the panel; the application no longer detects `WinMSS.cab` by itself.
+
+## Development and tests
+
+```bash
+pip install -r requirements-dev.txt        # needs Python 3.11+
+python3 -m pytest tests/ --cov             # coverage threshold 85% (.coveragerc)
+```
+
+Browser tests use Edge on Windows; on Linux install `cabextract` and run `python -m playwright install --with-deps chromium`. Project rule: spec → test → code ([README_SSD.md](README_SSD.md), in Polish).
+
+```
+app.py                 # Flask configuration, security headers
+routes/                # public.py, admin.py, admin_api.py, common.py
+database.py            # SQLite, migrations, users
+ranking.py             # ranking and competitor merging
+match_import.py        # prepare_match(): .cab → match data
+winmss_results.py      # .cab parser and CLI
+templates/  static/    # HTML, JavaScript (static/js/), translations (static/i18n/)
+spec/                  # openapi.yaml, schemas, ADRs, flow descriptions
+tests/
+```
+
+The Content-Security-Policy does not allow scripts embedded in HTML: use the `data-action` and `data-confirm` attributes instead of `onclick`.
+
+## Security
+
+How to report a vulnerability: [SECURITY.md](SECURITY.md).
 
 ## License
 
-This software is provided **free of charge** on an "as is" basis. Full license terms are available in [LICENSE_EN.md](LICENSE_EN.md).
-
-### Important:
-- **No warranty** — author is not responsible for any errors or damages
-- **Each user** uses the software **at their own risk**  
-- **Requirement to maintain** — "Follow us on social media" section must remain on the main application page
-
-Also available in [Polish license version](LICENSE.md).
-docker-compose up -d
-```
-
-**Running multiple instances on a single VPS:**
-
-To avoid conflicts between instances, use the `-p` flag (project-name). Each project must have a unique name:
-
-```bash
-# Instance 1 – port 3001, project ipsc1
-CONTAINER_NAME=ipsc-app-1 PORT=3001 docker-compose -p ipsc1 up -d
-
-# Instance 2 – port 3002, project ipsc2
-CONTAINER_NAME=ipsc-app-2 PORT=3002 docker-compose -p ipsc2 up -d
-
-# Instance 3 – port 3003, project ipsc3
-CONTAINER_NAME=ipsc-app-3 PORT=3003 docker-compose -p ipsc3 up -d
-```
-
-**Managing instances:**
-
-```bash
-# List all running containers
-docker ps
-
-# Stop a specific instance
-docker-compose -p ipsc1 down
-
-# View instance logs
-docker-compose -p ipsc1 logs -f
-
-# Restart a specific instance
-docker-compose -p ipsc1 restart
-```
-
-**About the `-p` flag:**
-
-The `-p` flag isolates each project with its own containers, networks, and volumes. Without it, all instances share the same project-name, which causes conflicts and prevents running multiple instances simultaneously.
-
-Each instance will automatically create:
-- Unique `config.json` (instance ID)
-- Unique database (`data/{instance_id}.db`)
-- Separate data without conflicts
-
-The database (`{instance_id}.db`) will be stored in the `./data/` directory on the host and **persists between restarts**.
-
-#### Option 2: Docker directly
-
-```bash
-# Building the image
-docker build -t ipsc:latest .
-
-# Running the container
-docker run -d \
-  --name ipsc-app \
-  -p 3001:5000 \
-  -v $(pwd)/data:/app/data \
-  ipsc:latest
-
-# Stopping
-docker stop ipsc-app
-docker rm ipsc-app
-```
-
-#### Environment Variables
-
-In `docker-compose.yml` you can customize:
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `PORT` | Host port mapping | `3001` |
-| `CONTAINER_NAME` | Docker container name | `ipsc-app` |
-| `SECRET_KEY` | Flask session key (**required**) | — no default; set in `.env` |
-
-**Example:**
-```bash
-CONTAINER_NAME=my-app PORT=8080 SECRET_KEY="my-super-secret-key" docker-compose up -d
-```
-
-## CLI Script (`winmss_results.py`)
-
-Extracts data from `.cab` file and displays results in terminal.
-
-```bash
-# Overall summary + tables per division
-python3 winmss_results.py
-
-# Overall summary only
-python3 winmss_results.py --overall
-
-# With stage details
-python3 winmss_results.py --stages
-
-# Ranking on each stage (A/B/C/D/M/PE)
-python3 winmss_results.py --stage-detail
-
-# Export to CSV (openable in Excel)
-python3 winmss_results.py --csv results.csv
-
-# Different .cab file
-python3 winmss_results.py other_match.cab --csv results.csv
-```
-
-## Web Interface (`app.py`)
-
-### Admin Login Panel
-
-Access to the admin panel requires login.
-
-**Default account:**
-- **Login:** `admin`
-- **Password:** randomly generated on first launch — printed once in the logs.
-
-```bash
-# View the startup password:
-docker-compose logs | grep "startowe"
-```
-
-> Change your password after first login: Admin panel → Users tab.
-
-User accounts are stored in SQLite database with SHA-256 hashing.
-
-### Main Page — Results Browser
-
-#### Basic Features
-- **Competition Selection** — list of saved competitions in database; clicking loads results
-- **Competition Header** — name, date, level (L1/L2/L3), number of stages and competitors
-- **Podium** — cards of top 3 with Hit Factor / points / time
-- **Overall Summary** — sortable table of all competitors; clicking row expands stage details (A/B/C/D/M/PE, HF, % in division)
-- **Divisions Tab** — separate tables per division with ranking and % to division leader
-- **Stages Tab** — ranking on selected stage with colored shot columns; percentages calculated within division
-
-#### New Features
-
-**🌐 Multilingual Support**
-- Language selector in top-right corner (PL, EN, DE, FR, CZ)
-- Automatic interface translation
-- Language files in `static/i18n/` folder
-
-**🔍 Advanced Filtering**
-- **Search** — by competitor's last name or first name
-- **Division Filter** — ability to select one or multiple divisions simultaneously
-- **Category Filter** — Senior / Super Senior / Grand Senior / Junior / Lady / Senior Lady
-- **Scope** — filters work on all tabs (Overall, Divisions, Stages)
-- **Automatic Recalculation** — percentages recalculated for filtered groups
-
-**📊 Results Export**
-- **📄 PDF Export** — new functionality for generating results in PDF
-  - Division-based separation (each division on separate page)
-  - Colored division headers (Open-red, Standard-blue, Modified-green)
-  - Landscape orientation for better readability
-  - Highlighting of places 1-3 (gold/silver/bronze)
-  - Support for both individual competitions and rankings
-- **📊 CSV Export** — generated client-side, openable in Excel (UTF-8 with BOM)
-
-**🎨 Division Coloring**
-- Standard IPSC colors for divisions throughout the interface
-- Visual distinction of divisions in tables and headers
-
-### Admin Panel
-
-Available at `/admin` — requires login.
-
-#### Tab: Competitions
-- **File Upload** — drag & drop or click form; auto-detects `WinMSS.cab` in current directory
-- **Competitions List** — table of all saved competitions (ID, name, date, level)
-- **Delete Competitions** — buttons to delete individual competitions from database
-
-#### Tab: Competitors
-- **Edit competitor data** — select competition, then edit for each competitor:
-  - First name and last name
-  - Category (Senior / Super Senior / Grand Senior / Junior / Lady / Senior Lady)
-- **Competitors List** — tabular overview of all competitors from the competition
-- **Save changes** — "Save" button for each competitor, changes immediately affect rankings
-
-#### Tab: Rankings
-- **Create ranking** — ranking name plus multi-select of competitions that form the ranking group
-- **Edit ranking** — change the name and assigned competitions
-- **Delete ranking** — available only when the ranking has no assigned competitions
-- **Rankings list** — overview of names, competition counts, and full assignments
-
-#### ⚙️ Tab: Division Mapping (NEW!)
-
-New functionality allowing mapping of imported division names to standard IPSC divisions.
-
-**Features:**
-- **Competition Selection** — selector for competitions to map divisions
-- **Automatic Detection** — system automatically collects all unique division names from imported competitions
-- **Mapping to Standards** — ability to assign each imported division to one of the standard IPSC divisions
-- **Copying Mappings** — ability to copy all mappings from one competition to another
-- **Standard Divisions** supported:
-  - **Pistols:** Open, Standard, Standard Manual, Modified, Classic, Revolver, Optics
-  - **Rifles:** Mini Rifle, Production, Production Optics, PCC Optics, PCC Standard
-  - **Shotgun:** Karabin Open, Karabin Standard
-  - **Specialized:** PC Optic
-
-**API endpoints:**
-- `GET /admin/api/divisions-mapping` — get mappings for competitions
-- `POST /admin/api/divisions-mapping` — save/delete division mapping
-- `POST /admin/api/divisions-mapping/copy` — copy mappings between competitions
-
-**Benefits:**
-- Standardization of division names between different competitions
-- Better management of inter-competition rankings
-- Automatic application of mappings in results and rankings
-
-#### Tab: Users
-- **Change Password** — form to change logged-in user's password (requires old password)
-
-### Competitor Data
-
-| Field | Description |
-|-------|-------------|
-| Place | Overall ranking (overall HF) |
-| No. | Start number |
-| Last Name First Name | Competitor data |
-| Division | Open / Standard / Standard Manual / Modified |
-| Category | Senior / Super Senior / Grand Senior / Junior / Lady / Senior Lady |
-| Total Points | Sum of points from all stages |
-| Total Time | Sum of times |
-| HF Overall | Hit Factor = points / time |
-| % of Leader | Percent to best HF |
-
-## Database (`database.py`)
-
-The application uses SQLite to store competitions and manage users.
-
-### Instance Configuration (`data/config.json`)
-
-Each instance automatically generates a unique ID on first run and saves it to a configuration file:
-
-```json
-{
-  "instance_id": "a1b2c3d4",
-  "created_at": "2026-03-26T10:30:00"
-}
-```
-
-**Configuration Fields:**
-- **instance_id** — random 8-character identifier (first 8 characters of UUID, e.g. `"a1b2c3d4"`)
-- **created_at** — timestamp of instance first run
-
-**Database Naming:**
-
-The database is automatically created in the `data/` folder with a name based on the `instance_id` from `config.json`:
-
-```
-data/{instance_id}.db
-```
-
-For example, if `instance_id = "a1b2c3d4"`, the database will be: `data/a1b2c3d4.db`
-
-The `config.json` file **persists** between container restarts (located in Docker volume), so all data remains intact.
-This solution allows running multiple instances on one VPS without conflicts — each has its own database with a unique name.
-
-### Table: `matches`
-
-```sql
-CREATE TABLE matches (
-    id INTEGER PRIMARY KEY,
-    name TEXT NOT NULL,
-    date TEXT,
-    level INTEGER,
-    data_json TEXT NOT NULL,
-    created_at TEXT DEFAULT (datetime('now'))
-)
-```
-
-- **id** — unique competition identifier
-- **name** — competition name (from THEMATCH.XML)
-- **date** — date (YYYY-MM-DD)
-- **level** — level (1-3)
-- **data_json** — full JSON data (structured results, stages, competitors)
-- **created_at** — timestamp of addition
-
-### Table: `rankings`
-
-```sql
-CREATE TABLE rankings (
-  id INTEGER PRIMARY KEY,
-  name TEXT UNIQUE NOT NULL,
-  created_at TEXT DEFAULT (datetime('now')),
-  updated_at TEXT DEFAULT (datetime('now'))
-)
-```
-
-- **id** — unique ranking identifier
-- **name** — ranking group name
-- **created_at** — creation timestamp
-- **updated_at** — last edit timestamp
-
-### Table: `ranking_matches`
-
-```sql
-CREATE TABLE ranking_matches (
-  ranking_id INTEGER NOT NULL,
-  match_id INTEGER NOT NULL,
-  created_at TEXT DEFAULT (datetime('now')),
-  PRIMARY KEY (ranking_id, match_id)
-)
-```
-
-- **ranking_id** — reference to `rankings`
-- **match_id** — reference to `matches`
-- **created_at** — assignment timestamp
-
-### New Tables for Division Mapping
-
-```sql
-CREATE TABLE division_mappings (
-    id INTEGER PRIMARY KEY,
-    match_id INTEGER NOT NULL,
-    source_division TEXT NOT NULL,
-    mapped_division_id TEXT,
-    mapped_division_color TEXT,
-    created_at TEXT DEFAULT (datetime('now')),
-    updated_at TEXT DEFAULT (datetime('now')),
-    FOREIGN KEY (match_id) REFERENCES matches (id) ON DELETE CASCADE,
-    UNIQUE(match_id, source_division)
-)
-```
-
-**Fields of `division_mappings` table:**
-- **match_id** — ID of competition for which mapping is applied
-- **source_division** — original division name from import
-- **mapped_division_id** — ID of standard IPSC division
-- **mapped_division_color** — division color (hex)
-
-### Division Mapping Management Functions
-
-- `get_division_mapping(match_id, source_division)` — get mapping for division
-- `set_division_mapping(match_id, source_division, mapped_id, color)` — set mapping
-- `get_all_division_mappings(match_id)` — get all mappings for competition
-- `copy_division_mappings(source_match_id, target_match_id)` — copy mappings
-- `apply_division_mappings(data, match_id)` — apply mappings to result data
-
----
-
-## Latest Updates (2026)
-
-### v2.4 - Division Mapping and PDF Export
-- ✅ **PDF Export** — export results to PDF with division separation
-- ✅ **Division Mapping** — intelligent mapping of imported divisions to IPSC standards
-- ✅ **Multilingual Support** — support for 5 languages (PL, EN, DE, FR, CZ)
-- ✅ **Division Coloring** — standard IPSC colors in interface
-- ✅ **Advanced Filtering** — multi-select filters for divisions and categories
-- ✅ **Automatic Recalculation** — percentages for filtered groups
-
-### Table: `users`
-
-```sql
-CREATE TABLE users (
-    id INTEGER PRIMARY KEY,
-    username TEXT UNIQUE NOT NULL,
-    password_hash TEXT NOT NULL,
-    created_at TEXT DEFAULT (datetime('now'))
-)
-```
-
-- **id** — unique user identifier
-- **username** — login (unique)
-- **password_hash** — SHA-256 hash of password
-- **created_at** — timestamp of creation
-
-**Functions:**
-- `add_user(username, password_hash)` — creates user
-- `verify_user(username, password_hash)` — verifies password (timing-safe comparison)
-- `list_users()` — retrieves list of all users
-- `delete_user(user_id)` — deletes user (prevents deletion of last user)
-- `change_password(user_id, password_hash)` — changes password
-- `list_rankings()` — returns rankings with assigned competitions
-- `add_ranking(name, match_ids)` — creates a ranking and assigns competitions
-- `update_ranking(ranking_id, name, match_ids)` — updates a ranking and its assignments
-- `delete_ranking(ranking_id)` — deletes an empty ranking
-
-## API Routes
-
-### Public
-
-| Route | Method | Description |
-|-------|--------|-------------|
-| `/` | GET | Main page (results browser) |
-
-### Logged-in User (admin)
-
-| Route | Method | Description |
-|-------|--------|-------------|
-| `/admin` | GET | Admin panel |
-| `/admin/login` | GET, POST | Login |
-| `/admin/logout` | GET | Logout |
-| `/admin/upload` | POST | Upload .cab file |
-| `/admin/delete/<id>` | POST | Delete competition |
-| `/admin/rankings` | POST | Create a ranking |
-| `/admin/rankings/<id>` | POST | Edit a ranking |
-| `/admin/rankings/<id>/delete` | POST | Delete an empty ranking |
-| `/admin/api/competitors/<match_id>` | GET | List competitors from competition (JSON) |
-| `/admin/api/competitors/<match_id>` | POST | Edit competitor's name, last name, category |
-| `/admin/api/competitors/<match_id>/<comp_id>` | DELETE | Delete competitor from competition |
-| `/admin/users` | GET | List users (JSON API) |
-| `/admin/users` | POST | Create user |
-| `/admin/users/<id>` | POST | Delete user |
-| `/admin/change-password` | POST | Change password |
-
-### Data API (JSON)
-
-| Route | Method | Description |
-|-------|--------|-------------|
-| `/api/matches` | GET | List of available competitions |
-| `/api/match/<id>` | GET | Data of specific competition |
-
-## Division Mapping (Shotgun)
-
-| DivId | Division |
-|-------|----------|
-| 10 | Open |
-| 11 | Standard |
-| 12 | Standard Manual |
-| 13 | Modified |
-
-Mapping can be changed in `winmss_results.py` → `DIVISION_NAMES` dictionary.
-
-## Category Mapping (WinMSS)
-
-| CatId | Category |
-|-------|----------|
-| 0 | (empty) |
-| 1 | Lady |
-| 2 | Junior |
-| 3 | Senior |
-| 4 | Super Senior |
-| 5 | Super Junior |
-
-**Additional categories supported by the system (without WinMSS mapping):**
-- Grand Senior
-- Senior Lady
-
-Categories can be edited or assigned manually in the admin panel (Tab: Competitors).
-
-Mapping can be changed in `winmss_results.py` → `CATEGORY_NAMES` dictionary.
-
-## XML Files in `.cab` Archive
-
-| File | Content |
-|------|---------|
-| `THEMATCH.XML` | Competition data (name, date, level) |
-| `MEMBER.XML` | Competitor database |
-| `ENROLLED.XML` | Competition registration (division, category, squad) |
-| `STAGE.XML` | Stage definitions (name, max points, type) |
-| `SCORE.XML` | Shooting results (A/B/C/D/M/PE, time, HF) |
-| `CLUB.XML` | Clubs |
-| `SQUAD.XML` | Squads |
-| `TEAM.XML` | Teams |
-| `CLASSIFY.XML` | Competitor classifications |
-| `TAG.XML` | Tags (e.g. RO) |
-
-## Multilingual Support
-
-The application supports dynamic language switching without page reload. Available languages:
-
-- 🇵🇱 Polski
-- 🇬🇧 English
-- 🇩🇪 Deutsch
-- 🇨🇿 Čeština
-- 🇫🇷 Français
-
-Detailed documentation about multilingual support is available in the [MULTILINGUALITY_ENG.md](MULTILINGUALITY_ENG.md) file.
-
-## License
-
-This software is provided **free of charge** on an "as-is" basis. Full license terms are available in the [LICENSE_EN.md](LICENSE_EN.md) file.
-
-### Important:
-- **No warranty** — the author is not responsible for any errors or damages
-- **Each user** uses the software **at their own risk**
-- **Requirement to maintain** — the "Follow us on social media" section must remain on the application's main page
-
-A [Polish version of the license](LICENSE.md) is also available.
+The software is provided **free of charge**, "as is" — full terms in [LICENSE_EN.md](LICENSE_EN.md).
+
+- **No warranty** — the author is not liable for errors or damage.
+- You use it **at your own risk**.
+- **Attribution requirement** — the "Follow us on social media" section with the author's links must stay visibly on the main page of the application.

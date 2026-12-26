@@ -32,7 +32,7 @@ Cała struktura `{match, stages[], competitors[]}` serializowana do `data_json T
 Metadane skrótowe (`name`, `date`, `level`, `multiplier`) pozostają kolumnami relacyjnymi
 dla potrzeb listowania i sortowania bez deserializacji.
 
-Zalety: zero migracji przy zmianie struktury `_prepare()`; odczyt = jeden `SELECT` bez JOIN;
+Zalety: zero migracji przy zmianie struktury `prepare_match()`; odczyt = jeden `SELECT` bez JOIN;
 format wyjściowy API == format przechowywania (brak mapowania warstw).  
 Wady: brak możliwości zapytań wewnątrz JSON (bez SQLite JSON1); edycja pól wymaga
 pełnego deserialization → modyfikacja → serialize.
@@ -56,7 +56,7 @@ to granica: wszystko co jest potrzebne **bez** ładowania pełnych danych zawod�
 
 1. **Nie dodawać pól do `data_json` które mogą być potrzebne do listowania** — takie pola
    trafiają jako kolumny relacyjne w tabeli `matches`.
-2. **Wersjonowanie formatu bloba** — każda zmiana schematu `_prepare()` musi być udokumentowana
+2. **Wersjonowanie formatu bloba** — każda zmiana formatu z `prepare_match()` (`match_import.py`) musi być udokumentowana
    w [spec/schemas/match.json](../schemas/match.json). Nie wymagamy migracji istniejących
    rekordów jeśli nowe pola mają wartości domyślne i są opcjonalne w schemacie.
 3. **Edycja wewnątrz bloba** — akceptowalna tylko dla operacji administracyjnych (admin panel).
@@ -74,3 +74,17 @@ to granica: wszystko co jest potrzebne **bez** ładowania pełnych danych zawod�
   z tym podejściem — każda instancja ma własny blob store.
 - Dodanie SQLite JSON1 (`json_each`, `json_extract`) umożliwiłoby zapytania bez zmiany
   schematu — opcja na przyszłość jeśli pojawi się potrzeba.
+
+## Transakcje i migracje schematu
+
+- Każda operacja w `database.py` używa jednego połączenia z `_db()`: commit po sukcesie,
+  rollback po błędzie, zamknięcie zawsze.
+- Zapisy rozpoczynają się od `BEGIN IMMEDIATE`. Dzięki temu edycja bloba
+  (odczyt → zmiana → zapis) nie nadpisze równoległej edycji; drugi zapisujący czeka
+  (domyślnie do 5 s).
+- Wersja schematu jest w `PRAGMA user_version` (`SCHEMA_VERSION`). Migracja działa w jednej
+  transakcji: udaje się w całości albo nic nie zmienia. Nowa zmiana schematu to nowy numer
+  i nowy krok w `init_db()`.
+- Migracja v1 odzyskuje dane z `division_mappings_legacy` po przerwanej starej migracji.
+  Mapowania z najstarszego schematu (globalne, bez `match_id`) są przypisywane do każdych
+  zawodów z daną dywizją, a oryginał zostaje w tabeli `*_global_backup`.

@@ -1,7 +1,7 @@
 # Flow: Obliczanie wyników i rankingu
 
 **Źródłowe funkcje:** `winmss_results.build_results()`, `rank_competitors()`,
-`add_percent_of_best()`, `app._prepare()`  
+`add_percent_of_best()`, `match_import.prepare_match()`, `ranking.build_standings()`  
 **Dane wejściowe:** plik `.cab` (ścieżka) lub słownik `data` (w testach)  
 **Dane wyjściowe:** słownik `{ match, stages[], competitors[] }` gotowy do serializacji JSON
 
@@ -69,10 +69,10 @@ add_percent_of_best()
     │  ─ pct = (total_points / best_pts) × 100  (0.0 dla DSQ)
     │
     ▼
-_prepare() — finalna serializacja
+prepare_match() — finalna serializacja (match_import.py)
     │
-    ├─ Oblicz max_hf_by_div per tor per dywizja
-    │    stage_div_max_hf[i][division] = max HF (spośród non-disq)
+    ├─ Oblicz max_hf_by_div per tor per dywizja (ranking.max_hf_by_division)
+    │    stage_div_max_hf[i][division] = max HF (bez DSQ na torze i DSQ zawodnika)
     │    Służy do wyświetlania % per tor w zakładce dywizji
     │
     ├─ Wyłuś level z nazwy (kaskadowe regex):
@@ -80,10 +80,49 @@ _prepare() — finalna serializacja
     │    2. "LEVEL III" (rzymski → roman_to_int)
     │    3. "L2" (litera + cyfra, bez kolizji z "LEVEL")
     │    4. "L II"
-    │    5. Fallback: MatchLevel z danych XML
+    │    5. Fallback: L1 (pole MatchLevel z pliku jest jednakowe dla L1 i L2)
     │
     └─ Zwróć { match, stages[], competitors[] }
 ```
+
+---
+
+## Ranking z wielu zawodów (`ranking.build_standings()`)
+
+Endpoint: `GET /api/rankings/{id}/standings?div=…&category=…`. Frontend niczego nie liczy —
+pokazuje i eksportuje to, co zwróci serwer.
+
+1. **Łączenie zawodników:** klucz to nazwisko (bez różnic w wielkości liter i odstępach)
+   oraz dywizja po mapowaniu. Imiennicy w jednych zawodach to osobne pozycje; między
+   zawodami są parowani po kategorii, płci i numerze — to przybliżenie, bo WinMSS
+   nie daje stałego identyfikatora. Resztę rozstrzyga administrator (punkt niżej).
+   **Ręczne ustawienia** (tabela `ranking_identities`, osobno dla każdego rankingu;
+   klucz startu to `match_id` + `comp_id`):
+   - starty zaznaczone razem to jedna osoba, także przy innej pisowni nazwiska czy
+     innej dywizji; najwyżej jeden start z danych zawodów;
+   - niezaznaczone starty z tych samych wierszy są zapisywane jako inne osoby
+     (tak rozdziela się imienników z różnych zawodów);
+   - nowy start dołącza do ustawionej osoby tylko przy identycznym kluczu i gdy pasuje
+     dokładnie jedna; inaczej stoi osobno (`needs_review` w panelu). Dopasowań
+     przybliżonych nie ma;
+   - nazwisko i dywizja wiersza to najczęstsze wśród startów (dywizja przy remisie:
+     z ostatniego).
+   **Rodzaj broni:** import zapisuje `match.firearm_id` (`FirearmId` z `THEMATCH.XML`).
+   Gdy w rankingu ta sama nazwa dywizji występuje dla różnych rodzajów broni, dywizje
+   są rozdzielane i dostają dopisek („Open (shotgun)”, „Open (broń N)”). Starty bez
+   `firearm_id` (starsze importy) dołączają do broni, w której występuje ten sam `DivId`,
+   a gdy to niejednoznaczne — zostają pod samą nazwą. Przy jednym rodzaju broni nazwy
+   się nie zmieniają. „Revolver” i „Rewolwer” obecne w jednym rankingu to jedna
+   dywizja „Rewolwer”.
+2. **Procent w zawodach:** `total_points_in_division / najlepszy w dywizji × 100`,
+   następnie × mnożnik zawodów (0 jest poprawną wartością).
+3. **Suma:** N najlepszych wyników (`top_matches_count`, 0 = wszystkie).
+4. **DSQ:** dotyczy tylko zawodów, w których wystąpiło. Zawodnik wypada z klasyfikacji
+   dopiero, gdy nie ma ani jednego ważnego wyniku.
+5. **Filtr kategorii:** liczą się tylko starty w tej kategorii, a 100% to najlepszy z niej
+   (w obrębie wybranych dywizji; bez filtra dywizji — ze wszystkich).
+6. **Miejsca:** remis daje to samo miejsce (1, 1, 3); `rank` dotyczy zwróconej listy,
+   `division_rank` — dywizji.
 
 ---
 
@@ -129,4 +168,4 @@ Dwóch zawodników z identycznym `total_points` (zmiennoprzecinkowym) otrzymuje 
 3. Lider aktywnych zawodników ma `pct == 100.0`.
 4. `total_points == total_points_overall` — są to aliasy (oba przechowywane oddzielnie).
 5. `sc["pts"]` po `build_results` zawiera `stage_pts_in_div` (per-dywizja), **nie** surowy `FinalScore`.
-6. `stage_div_max_hf` w odpowiedzi API jest obliczany w `_prepare()`, **nie** w `build_results()`.
+6. `stage_div_max_hf` w odpowiedzi API jest obliczany w `prepare_match()`, **nie** w `build_results()`.

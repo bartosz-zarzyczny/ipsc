@@ -11,36 +11,14 @@ Pokrycie:
   - DELETE /api/matches/<id> (wymaga admina)
 """
 import json
-import pathlib
-
-import app as app_module
 import pytest
-import jsonschema
+
+from schema_validation import validate as _validate
 
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-SCHEMAS_DIR = pathlib.Path(__file__).parent.parent / "spec" / "schemas"
-
-
-def _validate(data, schema_name: str):
-    schema = json.loads((SCHEMAS_DIR / schema_name).read_text())
-    store = {}
-    for p in SCHEMAS_DIR.glob("*.json"):
-        s = json.loads(p.read_text())
-        store[s["$id"]] = s
-    resolver = jsonschema.RefResolver(
-        base_uri=f"file://{SCHEMAS_DIR}/",
-        referrer=schema,
-        store={f"file://{SCHEMAS_DIR}/{k}": v for k, v in store.items()},
-    )
-    errors = list(jsonschema.Draft202012Validator(schema, resolver=resolver).iter_errors(data))
-    assert not errors, f"Schema '{schema_name}' błędy:\n" + "\n".join(
-        f"  {e.json_path}: {e.message}" for e in errors
-    )
-
 
 SAMPLE_MATCH = {
     "match": {"name": "Admin Test Match", "date": "2026-03-01", "level": 2},
@@ -106,37 +84,6 @@ class TestAuthProtection:
         assert r.status_code == 401, f"{method} {path} powinno zwrócić 401, dostało {r.status_code}"
 
 
-def test_admin_can_update_region_list_url(admin_client, tmp_path, monkeypatch):
-    config_path = tmp_path / "lista.json"
-    monkeypatch.setattr(app_module, "LISTA_CONFIG_PATH", str(config_path))
-
-    response = admin_client.post(
-        "/admin/config/region-list-url",
-        data={"region_list_url": "https://ipsc-pl.org/region-polska/lista-zawodnikow-2027"},
-    )
-
-    assert response.status_code == 302
-    assert "/admin?tab=region-link" in response.headers["Location"]
-    assert config_path.exists()
-    saved = json.loads(config_path.read_text(encoding="utf-8"))
-    assert saved["region_list_url"] == "https://ipsc-pl.org/region-polska/lista-zawodnikow-2027"
-
-
-def test_parse_region_list_html_returns_names():
-    html = '''
-    <table>
-      <tr><th>Lp</th><th>Licencja</th><th>Nazwisko</th><th>Imię</th><th>Alias</th></tr>
-      <tr><td>1</td><td>123</td><td>Kowalski</td><td>Jan</td><td></td></tr>
-      <tr><td>2</td><td>456</td><td>Nowak</td><td>Anna</td><td></td></tr>
-    </table>
-    '''
-    entries = app_module._parse_region_list_html(html)
-    assert entries == [
-        {"firstname": "Jan", "lastname": "Kowalski"},
-        {"firstname": "Anna", "lastname": "Nowak"},
-    ]
-
-
 # ---------------------------------------------------------------------------
 # DELETE /api/matches/<id>
 # ---------------------------------------------------------------------------
@@ -196,23 +143,6 @@ class TestCompetitorsApi:
         updated = next(c for c in match_data["competitors"] if c["comp_id"] == "301")
         assert updated["firstname"] == "Nowe"
         assert updated["lastname"] == "Nazwisko"
-
-    def test_update_competitor_can_clear_category(self, admin_client, match_id, client):
-        # Ustaw kategorię, a następnie wyczyść ją znów pustą wartością.
-        admin_client.post(
-            f"/admin/api/competitors/{match_id}",
-            json={"comp_id": "301", "firstname": "Nowe", "lastname": "Nazwisko", "category": "Lady"},
-        )
-        r = admin_client.post(
-            f"/admin/api/competitors/{match_id}",
-            json={"comp_id": "301", "firstname": "Nowe", "lastname": "Nazwisko", "category": ""},
-        )
-        assert r.status_code == 200
-        assert r.get_json()["ok"] is True
-
-        match_data = client.get(f"/api/matches/{match_id}").get_json()
-        updated = next(c for c in match_data["competitors"] if c["comp_id"] == "301")
-        assert updated["category"] == ""
 
     def test_update_competitor_missing_fields_returns_400(self, admin_client, match_id):
         r = admin_client.post(
@@ -369,9 +299,8 @@ class TestStandardDivisionsApi:
 
     def test_each_division_conforms_to_schema(self, admin_client):
         data = admin_client.get("/admin/api/standard-divisions").get_json()
-        schema = json.loads((SCHEMAS_DIR / "division.json").read_text())
         for div in data["standard_divisions"]:
-            jsonschema.validate(div, schema)
+            _validate(div, "division.json")
 
     def test_add_division_returns_ok(self, admin_client):
         r = admin_client.post(

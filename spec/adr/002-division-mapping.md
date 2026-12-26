@@ -65,12 +65,21 @@ Pipeline per zawodnik:
 3. Jeśli mapowanie zawiera `color`:
    - Dodaj `competitor.division_color` (CSS string).
    - Akumuluj w `data.division_colors` (mapa `division_name → color`).
+   - Kolor ma format `#RRGGBB` (trafia do atrybutu `style`). API odrzuca inne
+     wartości (400), a wpisy zapisane wcześniej w bazie są przy odczycie
+     traktowane jak brak koloru.
 4. Jeśli brak mapowania dla danej dywizji — zawodnik pozostaje bez zmian.
+
+Po przejściu wszystkich zawodników:
+- gdy kilka dywizji źródłowych trafia do jednej, dla tej dywizji przeliczane są
+  `total_points_in_division`, `stage_scores[].pts` i `max_hf_by_div` (wspólny lider),
+- przy samej zmianie nazwy klucze `max_hf_by_div` są tylko przemianowane.
 
 ## Zasady wynikające z tej decyzji
 
 1. **`apply_division_mappings()` jest wywoływana wyłącznie w warstwie API** — nigdy wewnątrz
-   funkcji bazy danych ani parsera. Miejsca wywołania: `api_get_match()`, `api_get_ranking()`.
+   funkcji bazy danych ani parsera. Miejsca wywołania: `api_get_match()` w `routes/public.py`
+   i `_load_ranking_matches()` w `routes/common.py` (ranking i łączenie zawodników).
 2. **Kopie mapowań są idempotentne** — wielokrotne wywołanie `copy_division_mappings(src, tgt)`
    daje ten sam wynik (INSERT OR REPLACE semantics).
 3. **`mapped_division_id = null` oznacza "brak mapowania ID"** — rekord może nadal istnieć

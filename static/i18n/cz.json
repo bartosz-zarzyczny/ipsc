@@ -101,5 +101,18 @@
     "german": "Deutsch",
     "czech": "Čeština",
     "french": "Français"
+  },
+  "app": {
+    "classic": "Předchozí verze stránky",
+    "counted": "počítá se nejlepších: {n}",
+    "allCounted": "počítají se všechny",
+    "hintRanking": "Kliknutím na závodníka ho přidáte do grafu (nejvýše {n}). Přeškrtnutí nebo prázdný bod = nezapočítaný start.",
+    "hintMatch": "Kliknutím na závodníka ho porovnáte v grafu (nejvýše {n}). ▸ zobrazí situace.",
+    "remove": "Odebrat z grafu",
+    "notCounted": "nepočítá se",
+    "copied": "Zkopírováno",
+    "results": "Výsledky",
+    "noRankings": "Žádné žebříčky.",
+    "noMatches": "Žádné závody."
   }
 }

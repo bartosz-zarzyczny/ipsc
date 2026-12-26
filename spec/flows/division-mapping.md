@@ -12,8 +12,9 @@
 WinMSS eksportuje dywizje jako numery (`DivId`), które `DIVISION_NAMES` tłumaczy na
 nazwy tekstowe. Problem pojawia się gdy:
 
-1. **Kolizja DivId** — DivId `"1"` to `"Open"` pistoletowy i DivId `"10"` to `"Open"`
-   shotgunowy. Bez mapowania obie dywizje wyglądają identycznie.
+1. **Kolizja DivId** — DivId `"1"` i `"10"` dają tę samą nazwę `"Open"` (w rankingu
+   dywizje różnych rodzajów broni rozdziela `FirearmId`, patrz
+   [ranking-calculation.md](ranking-calculation.md)).
 2. **Lokalne nazewnictwo** — organizator zawodów używa własnych nazw dywizji
    (`"STD"`, `"OPN"`) niekompatybilnych z nazwami standardowymi.
 3. **Kolorowanie dywizji** — admin chce przypisać kolory dywizjom w widoku wyników.
@@ -41,9 +42,9 @@ Tabela division_mappings w SQLite
     │  match_id INTEGER  ─── FK → matches.id
     │  source_division TEXT (np. "Open", "STD", "OPN")
     │  mapped_division_id INTEGER (nullable) ─── FK → standard_divisions.id
-    │  color TEXT NULLABLE  (np. "#ff0000")
+    │  color TEXT NULLABLE  (tylko #RRGGBB)
     │
-    ▼ (przy każdym GET /api/matches/<id>)
+    ▼ (przy odczycie zawodów i rankingu)
     │
 apply_division_mappings(match_data, match_id)
     │
@@ -70,7 +71,10 @@ apply_division_mappings(match_data, match_id)
     │
     ├─[5] Jeśli division_colors niepuste → data["division_colors"] = {div: color}
     │
-    └─[6] Zwróć zmodyfikowaną kopię danych
+    ├─[6] Połączone dywizje: przelicz punkty w dywizji i liderów torów;
+    │      zmienione nazwy: przemianuj klucze max_hf_by_div
+    │
+    └─[7] Zwróć zmodyfikowaną kopię danych
 ```
 
 ---
@@ -103,8 +107,8 @@ Samo `mapped_division_id=None` z `color` ustawionym zachowuje wiersz (tylko kolo
 ### Kopiowanie mapowań
 
 `copy_division_mappings(source_match_id, target_match_id)` kopiuje **wszystkie** mapowania
-ze źródłowego meczu do docelowego. Operacja to **replace** — istniejące mapowania w
-`target_match_id` są nadpisywane. Brak mapowań źródłowych = brak operacji (return True).
+ze źródłowego meczu do docelowego. Mapowania tych samych dywizji w `target_match_id`
+są nadpisywane, pozostałe zostają. Brak mapowań źródłowych = brak operacji (return True).
 
 ### Efemeryczność
 
@@ -119,20 +123,20 @@ pozostaje niezmieniona. To jest świadoma decyzja projektowa — patrz
 
 ```sql
 CREATE TABLE IF NOT EXISTS division_mappings (
-    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-    match_id            INTEGER NOT NULL,
-    source_division     TEXT NOT NULL,
-    mapped_division_id  INTEGER,
-    color               TEXT,
-    created_at          TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(match_id, source_division),
-    FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE,
-    FOREIGN KEY (mapped_division_id) REFERENCES standard_divisions(id)
+    match_id INTEGER NOT NULL,
+    source_division TEXT NOT NULL,
+    mapped_division_id INTEGER,
+    color TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (match_id, source_division),
+    FOREIGN KEY (mapped_division_id) REFERENCES standard_divisions(id),
+    FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE
 );
 ```
 
-Klucz unikalny `(match_id, source_division)` gwarantuje jedno mapowanie per dywizja
-per mecz. `ON DELETE CASCADE` usuwa mapowania przy usunięciu meczu.
+Tabela nie ma kolumny `id`. Klucz główny `(match_id, source_division)` gwarantuje jedno
+mapowanie na dywizję w zawodach. `ON DELETE CASCADE` usuwa mapowania przy usunięciu meczu.
 
 ---
 
@@ -157,8 +161,9 @@ Funkcja `get_imported_divisions(match_id)` używa SQLite JSON1:
 
 ```sql
 SELECT DISTINCT json_extract(value, '$.division') as division
-FROM matches, json_each(json_extract(data_json, '$.competitors'))
-WHERE matches.id = ?
+FROM matches, json_each(matches.data_json, '$.competitors')
+WHERE json_extract(value, '$.division') IS NOT NULL
+  AND matches.id = ?
 ```
 
 To pozwala adminowi zobaczyć jakie dywizje są w danych i przypisać im mapowania,
@@ -169,7 +174,8 @@ bez konieczności ręcznego wpisywania nazw.
 ## Przykład kompletnego flow
 
 **Scenariusz:** Zawody shotgunowe. WinMSS eksportuje dywizję `DivId="11"` jako `"Standard"`
-(shotgun), ale organizator chce ją wyświetlać jako `"Shotgun Standard"` z kolorem zielonym.
+(shotgun). Organizator dodał dywizję standardową `"Shotgun Standard"` (przykładowo id 18)
+i chce ją wyświetlać z kolorem zielonym.
 
 ```
 1. Import meczu → data_json zawiera competitors z division="Standard"
@@ -181,13 +187,13 @@ bez konieczności ręcznego wpisywania nazw.
 3. Admin ustawia mapowanie:
    POST /admin/api/divisions-mapping
    { match_id: 7, source_division: "Standard",
-     mapped_division_id: 3, mapped_division_color: "#00aa00" }
-   → INSERT INTO division_mappings (7, "Standard", 3, "#00aa00")
+     mapped_division_id: 18, mapped_division_color: "#00aa00" }
+   → INSERT INTO division_mappings (7, "Standard", 18, "#00aa00")
 
 4. Użytkownik pobiera wyniki:
    GET /api/matches/7
    → apply_division_mappings(match_data, 7)
-   → competitor["division"] = "Shotgun Standard"  (z standard_divisions.id=3)
+   → competitor["division"] = "Shotgun Standard"  (z standard_divisions.id=18)
    → competitor["division_color"] = "#00aa00"
    → data["division_colors"]["Shotgun Standard"] = "#00aa00"
 ```

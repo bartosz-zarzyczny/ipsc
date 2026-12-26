@@ -1,408 +1,305 @@
 # IPSC — Výsledky IPSC
 
-Nástroj pro extrakci a prohlížení výsledků střeleckých soutěží IPSC ze souborů WinMSS `.cab`.
+Webová aplikace pro zveřejňování výsledků střeleckých závodů IPSC ze souborů WinMSS `.cab`: výsledky závodu, žebříček z více závodů, export do CSV a PDF. Je určena pořadatelům, kteří chtějí nahrát soubor z WinMSS a poslat závodníkům odkaz.
 
-## Struktura projektu
+Jiné jazyky: [Polski](README.md) · [English](README_ENG.md) · [Deutsch](README_DE.md) · [Français](README_FR.md)
 
+## Rychlý start (Docker)
+
+```bash
+cp .env_copy .env
+python3 -c "import secrets; print(secrets.token_hex(32))"   # výsledek vložte do .env za SECRET_KEY=
+docker compose up -d --build
+docker compose logs | grep "Hasło startowe"                 # heslo uživatele admin
 ```
-├── WinMSS.cab                    # Soubor s daty o soutěži (export WinMSS)
-├── data/                         # Složka s databází a konfigurací (trvalá v Dockeru)
-│   ├── config.json               # Automaticky vygenerovaná konfigurace instance
-│   └── {instance_id}.db          # Databáze SQLite (jedinečně pojmenovaná pro každou instanci)
-├── winmss_results.py             # CLI skript – výsledky v terminálu / export CSV
-├── app.py                        # Flask server – webové uživatelské rozhraní
-├── database.py                   # Vrstva databáze (ORM)
-├── docker-compose.yml            # Konfigurace Docker Compose
-├── Dockerfile                    # Specifikace kontejneru
-├── .env                          # Proměnné prostředí (SECRET_KEY – NECOMMITOVAT do repozitáře)
-├── .env_copy                     # Šablona pro .env (zkopírovat jako .env a vyplnit)
-├── static/i18n/                  # Soubory překladů (multilingvální podpora)
-└── templates/
-    ├── index.html                # Frontend (prohlížeč výsledků)
-    ├── admin.html                # Panel správce (soutěže + žebříčky + uživatelé)
-    └── admin_login.html          # Přihlašovací formulář
-```
+
+1. Otevřete `http://localhost:3000/admin` a přihlaste se jako `admin`.
+2. Změňte heslo (záložka **Użytkownicy** / Uživatelé).
+3. Vytvořte žebříček (záložka **Ranking**), potom nahrajte soubor `.cab` (záložka **Zawody** / Závody).
+4. Výsledky jsou veřejně na `http://localhost:3000/`.
 
 ## Požadavky
 
-- **Python 3.9+**
-- **Flask** — `pip install flask`
-- **cabextract** — pro extrakci souborů `.cab`
-  ```bash
-  brew install cabextract   # macOS
-  ```
+| Způsob spuštění | Požadavky |
+|---|---|
+| Docker (doporučeno) | Docker s Docker Compose |
+| Lokálně | Python 3.10+ a nástroj na rozbalení `.cab`: ve Windows stačí systémový `expand.exe`, v Linuxu a macOS je potřeba `cabextract` (`sudo apt install cabextract`, `brew install cabextract`) |
 
-## Spuštění aplikace
+Prohlížeč stahuje Bootstrap, ikony a html2pdf z CDN (cdn.jsdelivr.net, cdnjs.cloudflare.com), potřebuje tedy přístup k internetu.
 
-### Lokálně (bez Dockeru)
+## Lokální spuštění
 
 ```bash
-python3 app.py
-# → prohlížeč se otevře na http://localhost:5000
+pip install -r requirements.txt
+python3 app.py          # Windows: python app.py
 ```
 
-### V kontejneru Docker
+Aplikace naslouchá na portu **5000** na všech rozhraních (je tedy viditelná v místní síti) a otevře prohlížeč. Jde o vývojový server Flasku; pro zveřejnění na internetu použijte Docker.
 
-#### Možnost 1: Docker Compose (doporučeno)
+Soubor `.env` se zde nenačítá. Bez proměnné `SECRET_KEY` aplikace při startu vygeneruje náhodný klíč, po restartu se tedy musíte znovu přihlásit. Počáteční heslo se vypíše v terminálu na řádku s textem „Hasło startowe“.
+
+## Spuštění v Dockeru
+
+V kontejneru běží `gunicorn` (1 proces, 4 vlákna) pod uživatelem bez práv roota (UID 10001). Nepřidávejte procesy: limit pokusů o přihlášení se počítá v paměti jednoho procesu.
+
+### Docker Compose
 
 ```bash
-# Výchozí instance – port 3000, výchozí název kontejneru
-docker-compose up --build
-
-# Nebo na pozadí
-docker-compose up -d
+docker compose up -d --build   # spuštění na pozadí
+docker compose logs -f         # logy
+docker compose down            # zastavení
 ```
 
-**Spuštění více instancí na jednom VPS:**
+Aplikace je dostupná na portu **3000**. Data se ukládají do `./data` na hostiteli. V Linuxu bude vlastníkem těchto souborů UID 10001 — pokud chcete aplikaci později spustit nad stejnými daty bez Dockeru, vraťte vlastníka (`sudo chown -R "$USER" data`).
 
-Aby se předešlo konfliktům mezi instancemi, použijte příznak `-p` (project-name). Každý projekt musí mít jedinečný název:
+### Bez Compose
 
 ```bash
-# Instance 1 – port 3001, projekt ipsc1
-CONTAINER_NAME=ipsc-app-1 PORT=3001 DATA_DIR=./data-3001 docker-compose -p ipsc1 up -d
-
-# Instance 2 – port 3002, projekt ipsc2
-CONTAINER_NAME=ipsc-app-2 PORT=3002 DATA_DIR=./data-3002 docker-compose -p ipsc2 up -d
-
-# Instance 3 – port 3003, projekt ipsc3
-CONTAINER_NAME=ipsc-app-3 PORT=3003 DATA_DIR=./data-3003 docker-compose -p ipsc3 up -d
-```
-
-**Správa instancí:**
-
-```bash
-# Zobrazit všechny běžící kontejnery
-docker ps
-
-# Zastavit konkrétní instanci
-docker-compose -p ipsc1 down
-
-# Prohlížet logy instance
-docker-compose -p ipsc1 logs -f
-
-# Restartovat konkrétní instanci
-docker-compose -p ipsc1 restart
-```
-
-#### Proměnné prostředí
-
-V `docker-compose.yml` můžete přizpůsobit:
-
-| Proměnná | Popis | Výchozí |
-|----------|-------|---------|
-| `PORT` | Port hostitele pro mapování | `3000` |
-| `DATA_DIR` | Datový adresář pro databázi | `./data` |
-| `CONTAINER_NAME` | Název Docker kontejneru | `ipsc-app` |
-| `SECRET_KEY` | Klíč relace Flask (**povinný**) | — žádná výchozí hodnota; nastavit v `.env` |
-
-**Jak vygenerovat `SECRET_KEY` pro `.env`:**
-```bash
-openssl rand -hex 32
-# nebo
-python3 -c "import secrets; print(secrets.token_hex(32))"
-```
-
-Potom výsledek zapište do `.env` v tomto formátu:
-```dotenv
-SECRET_KEY=sem_vložte_vygenerovanou_hodnotu
-```
-
-## CLI Skript (`winmss_results.py`)
-
-Extrahuje data ze souboru `.cab` a zobrazuje výsledky v terminálu.
-
-## Webové rozhraní (`app.py`)
-
-### Administrátorský panel
-
-**Výchozí účet:**
-- **Uživatelské jméno:** `admin`
-- **Heslo:** generováno náhodně při prvním spuštění — jednou vypsáno v logu.
-
-```bash
-# Zobrazit startovací heslo:
-docker-compose logs | grep "startowe"
-```
-
-> Po prvním přihlášení změňte heslo: Admin panel → záložka Uživatelé.
-
-#### Nové funkcionality
-
-**🌐 Multilingvální podpora**
-- Výběr jazyka v pravém horním rohu (PL, EN, DE, FR, CZ)
-- Automatický překlad rozhraní
-
-**📄 PDF Export** 
-- Export výsledků do PDF rozdělených podle divizí
-- Barevné záhlaví divizí podle standardů IPSC
-- Orientace na šířku pro lepší čitelnost
-
-**⚙️ Mapování divizí**
-- Inteligentní mapování importovaných názvů divizí na standardy IPSC
-- Standardní divize: Open, Standard, Modified, atd.
-
-## Nejnovější aktualizace (2026)
-
-### v2.4 - Mapování divizí a PDF Export
-- ✅ **PDF Export** — export výsledků do PDF rozdělených podle divizí
-- ✅ **Mapování divizí** — inteligentní mapování na standardy IPSC  
-- ✅ **Multilingvální podpora** — podpora 5 jazyků (PL, EN, DE, FR, CZ)
-- ✅ **Barevné rozlišení divizí** — standardní barvy IPSC v rozhraní
-- ✅ **Pokročilé filtrování** — multi-select filtry pro divize a kategorie
-
-## Multilingvální podpora
-
-Aplikace podporuje dynamickou změnu jazyka bez nutnosti obnovení stránky. Dostupné jazyky:
-
-- 🇵🇱 Polština
-- 🇬🇧 Angličtina
-- 🇩🇪 Němčina
-- 🇨🇿 Čeština
-- 🇫🇷 Francouzština
-
-Podrobná dokumentace k implementaci multilingvality je k dispozici v souboru [MULTILINGUALITY_CZ.md](MULTILINGUALITY_CZ.md).
-
-## Licence
-
-Tento software je poskytován **zdarma** na bázi "jak je". Úplné licenční podmínky jsou k dispozici v souboru [LICENSE_CZ.md](LICENSE_CZ.md).
-
-### Důležité:
-- **Bez záruky** — autor neodpovídá za žádné chyby nebo škody
-- **Každý uživatel** používá software **na vlastní zodpovědnost**
-- **Požadavek na zachování** — sekce "Sledujte nás na sociálních sítích" musí zůstat na hlavní stránce aplikace
-docker-compose up -d
-```
-
-**Spuštění více instancí na jednom VPS:**
-
-Aby se zabránilo konfliktům mezi instancemi, použijte příznak `-p` (project-name). Každý projekt musí mít jedinečný název:
-
-```bash
-# Instance 1 – port 3001, projekt ipsc1
-CONTAINER_NAME=ipsc-app-1 PORT=3001 docker-compose -p ipsc1 up -d
-
-# Instance 2 – port 3002, projekt ipsc2
-CONTAINER_NAME=ipsc-app-2 PORT=3002 docker-compose -p ipsc2 up -d
-
-# Instance 3 – port 3003, projekt ipsc3
-CONTAINER_NAME=ipsc-app-3 PORT=3003 docker-compose -p ipsc3 up -d
-```
-
-**Správa instancí:**
-
-```bash
-# Zobrazit všechny spuštěné kontejnery
-docker ps
-
-# Zastavit konkrétní instanci
-docker-compose -p ipsc1 down
-
-# Zobrazit protokoly instance
-docker-compose -p ipsc1 logs -f
-
-# Restartovat konkrétní instanci
-docker-compose -p ipsc1 restart
-```
-
-**O příznaku `-p`:**
-
-Příznak `-p` izoluje každý projekt s jeho vlastními kontejnery, sítěmi a svazky. Bez něj všechny instance sdílejí stejný project-name, což vede ke konfliktům a brání souběžnému spuštění více instancí.
-
-Každá instance automaticky vytvoří:
-- Jedinečný `config.json` (ID instance)
-- Jedinečnou databázi (`data/{instance_id}.db`)
-- Oddělená data bez konfliktů
-
-Databáze (`{instance_id}.db`) se uloží do adresáře `./data/` na hostiteli a **zůstane mezi restarty**.
-
-#### Možnost 2: Docker přímo
-
-```bash
-# Builds image
 docker build -t ipsc:latest .
-
-# Spuštění kontejneru
-docker run -d \
-  --name ipsc-app \
-  -p 3001:5000 \
-  -v $(pwd)/data:/app/data \
-  ipsc:latest
-
-# Zastavení
-docker stop ipsc-app
-docker rm ipsc-app
+docker run -d --name ipsc-app -p 3000:5000 \
+  -v "$(pwd)/data:/app/data" --env-file .env ipsc:latest
+docker logs ipsc-app 2>&1 | grep "Hasło startowe"
 ```
 
-#### Proměnné prostředí
+Obraz má nastaveno `FLASK_ENV=production`, bez `SECRET_KEY` se tedy nespustí.
 
-V `docker-compose.yml` můžete přizpůsobit:
+### Více instancí na jednom serveru
 
-| Proměnná | Popis | Výchozí hodnota |
-|---------|------|----------|
-| `PORT` | Mapování portu hostitele | `3001` |
-| `CONTAINER_NAME` | Název Docker kontejneru | `ipsc-app` |
-| `SECRET_KEY` | Klíč relace Flask (**povinný**) | — žádná výchozí hodnota; nastavit v `.env` |
-
-**Příklad:**
-```bash
-CONTAINER_NAME=my-app PORT=8080 SECRET_KEY="můj-super-tajný-klíč" docker-compose up -d
-```
-
-## CLI skript (`winmss_results.py`)
-
-Extrahuje data ze souboru `.cab` a zobrazuje výsledky v terminálu.
+Každá instance potřebuje **vlastní adresář s daty**, port, název kontejneru a název projektu (`-p`). Bez samostatného `DATA_DIR` by instance sdílely stejnou databázi.
 
 ```bash
-# Celkový přehled + tabulky na divizi
-python3 winmss_results.py
-
-# Pouze celkový přehled
-python3 winmss_results.py --overall
-
-# S detaily etapy
-python3 winmss_results.py --stages
-
-# Ranking na každé etapě (A/B/C/D/M/PE)
-python3 winmss_results.py --stage-detail
-
-# Export do CSV (otevřený v Excelu)
-python3 winmss_results.py --csv vysledky.csv
-
-# Jiný soubor .cab
-python3 winmss_results.py jina_soutez.cab --csv vysledky.csv
+CONTAINER_NAME=ipsc-app-1 PORT=3001 DATA_DIR=./data-1 docker compose -p ipsc1 up -d
+CONTAINER_NAME=ipsc-app-2 PORT=3002 DATA_DIR=./data-2 docker compose -p ipsc2 up -d
+docker compose -p ipsc1 logs -f
 ```
 
-## Webové rozhraní (`app.py`)
+Prohlížeč nerozlišuje cookies podle portu: na stejném názvu hostitele vás přihlášení do jedné instance odhlásí z druhé.
 
-### Panel přihlášení správce
+## Proměnné prostředí
 
-Přístup k panelu správce vyžaduje přihlášení.
+| Proměnná | Výchozí | Popis |
+|---|---|---|
+| `SECRET_KEY` | není | Klíč podepisující relaci. **Povinný** při `FLASK_ENV=production` (Docker). |
+| `FLASK_ENV` | `production` v Dockeru | `production` vyžaduje nastavení `SECRET_KEY`. |
+| `SESSION_COOKIE_SECURE` | `0` | `1` pouze pokud je aplikace dostupná jen přes HTTPS. |
+| `SESSION_LIFETIME_HOURS` | `12` | Po tolika hodinách nečinnosti relace vyprší. |
+| `TRUSTED_PROXY_COUNT` | `0` | Počet reverzních proxy před aplikací. |
+| `PORT` | `3000` | Jen Compose: port na hostiteli. |
+| `DATA_DIR` | `./data` | Jen Compose: adresář hostitele připojený jako `/app/data`. |
+| `CONTAINER_NAME` | `ipsc-app` | Jen Compose: název kontejneru. |
+| `GUNICORN_CMD_ARGS` | není | Jen obraz: další volby gunicornu (nepřepisují volby z `CMD` v `Dockerfile`). Compose tuto proměnnou nepředává. |
 
-**Výchozí účet:**
-- **Přihlášení:** `bartek`
-- **Heslo:** `IP$c2023` (ZMĚŇTE PO PRVNÍM PŘIHLÁŠENÍ!)
+Compose čte proměnné ze souboru `.env` vedle `docker-compose.yml`. Tento soubor nepřidávejte do repozitáře.
 
-Uživatelské účty se ukládají v databázi SQLite s šifrováním SHA-256.
+### Reverzní proxy
 
-### Hlavní stránka – prohlížeč výsledků
+Nastavte `TRUSTED_PROXY_COUNT=1` (nebo počet proxy) a proxy musí předávat hlavičky `Host`, `X-Forwarded-For` a `X-Forwarded-Proto`. Bez toho sdílejí všichni uživatelé jeden limit přihlášení. Při HTTPS nastavte také `SESSION_COOKIE_SECURE=1`. Aplikace přijímá soubory do 100 MB — proxy může vyžadovat zvýšení vlastního limitu.
 
-#### Základní funkce
-- **Výběr soutěže** – seznam uložených soutěží v databázi; kliknutí načte výsledky
-- **Záhlaví soutěže** – název, datum, úroveň (L1/L2/L3), počet etap a účastníků
-- **Podium** – karty prvních 3 s Hit Factor / body / čas
-- **Celkový přehled** – tříditelna tabulka všech účastníků; kliknutí na řádek rozbalí detaily etapy
-- **Karta divize** – samostatné tabulky na divizi s žebříčkem a % k vedoucímu divize
-- **Karta etapy** – žebřík na vybrané etapě s barevnými sloupci střelby
+## Veřejné rozhraní (`/`)
 
-#### Nové funkce
+- Záložky **Žebříček** (výchozí) a **Závody**. Světlý a tmavý motiv (výchozí podle nastavení zařízení).
+- Divize jako záložky (první je nejpočetnější) nebo „Všechny divize“; vyhledávání a filtr kategorie. Po výběru kategorie se procenta počítají vůči nejlepšímu v této kategorii.
+- Zobrazení žebříčku: tabulka s výsledkem z každého závodu a součtem; nezapočítané starty jsou přeškrtnuté.
+- Zobrazení závodu: tabulka výsledků (▸ ukáže stanoviště závodníka) a pohled po jednotlivých stanovištích.
+- Kliknutí na závodníka ho přidá do srovnávacího grafu (nejvýše 3).
+- **Kopírovat URL** — odkaz s parametry `match` nebo `ranking`, `div` (`*` = všechny), `cat`, `search`, `view`.
+- Export **CSV** (UTF-8 s BOM) a **PDF** (A4 na výšku, tabulky po divizích); obojí respektuje filtry.
+- Předchozí vzhled stránky zůstává po přechodnou dobu na `/klasyczny`.
+- Jazyky rozhraní: PL, EN, DE, CZ, FR — viz [MULTILINGUALITY_CZ.md](MULTILINGUALITY_CZ.md). Administrační panel a zprávy serveru jsou v polštině.
 
-**🌐 Multilingvální podpora**
-- Výběr jazyka v horním pravém rohu (PL, EN, DE, FR, CZ)
-- Automatický překlad rozhraní
-- Jazykové soubory ve složce `static/i18n/`
+## Administrační panel (`/admin`)
 
-**🔍 Pokročilé filtrování**
-- **Vyhledávání** – podle příjmení nebo jména soutěžícího
-- **Filtr divize** – možnost výběru jedné nebo více divizí současně
-- **Filtr kategorie** – Senior / Super Senior / Grand Senior / Junior / Lady / Senior Lady
-- **Rozsah** – filtry fungují na všech kartách (Celkový, Divize, Etapy)
-- **Automatický přepočet** – procenta přepočítaná pro filtroavané skupiny
+Panel má boční nabídku (na telefonu nahoře). Import má tři kroky: **1. Plik** (soubor) → **2. Dywizje** (divize: náhled a vložené výsledky) → **3. Publikacja** (shrnutí a **Importuj**). Sloupce tabulky žebříčku nesou názvy závodů (do 3 řádků, celý název po najetí myší).
 
-**📊 Export výsledků**
-- **📄 PDF Export** – nová funkcionalita generování výsledků v PDF
-  - Oddělení podle divizí (každá divize na samostatné stránce)
-  - Barevná záhlaví divizí (Open-červená, Standard-modrá, Modified-zelená)
-  - Krajinná orientace pro lepší čitelnost
-- Výraznění míst 1-3 (zlatá/stříbrná/bronzová)
-  - Podpora jak pro individuální soutěže, tak i žebříčky
-- **📊 CSV Export** – generován na straně klienta, otevřený v Excelu (UTF-8 s BOM)
+### Přihlášení a účty
 
-**🎨 Barvení divizí**
-- Standardní IPSC barvy pro divize v celém rozhraní
-- Vizuální rozlišení divizí v tabulkách a záhlavích
+Při prvním spuštění vznikne účet `admin` s náhodným heslem, které se jednou vypíše do logu na řádku s textem „Hasło startowe“. Nová hesla mají alespoň 8 znaků. Přihlášení je omezeno na 10 pokusů za minutu z jedné adresy. Všechny účty mají stejná oprávnění.
 
-### Panel správce
+> **Vznikla vaše instance podle staré dokumentace?** Dřívější README uváděla pevný výchozí účet s heslem. Pokud tento účet stále existuje, změňte heslo nebo účet smažte — zůstává v historii gitu, považujte ho tedy za prozrazené.
 
-Dostupný na `/admin` – vyžaduje přihlášení.
+### Záložky
 
-#### Karta: Soutěže
-- **Nahrání souboru** – drag & drop nebo klik na formulář; automatická detekce
-- **Seznam soutěží** – tabulka všech uložených soutěží
-- **Smazání soutěží** – tlačítka pro smazání jednotlivých soutěží
+Panel je v polštině; polský název záložky je uveden jako první.
 
-#### Karta: Soutěžící
-- **Úprava údajů soutěžícího** – vyberte soutěž, poté upravte pro každého soutěžícího:
-  - Jméno a příjmení
-  - Kategorie (Senior / Super Senior / Grand Senior / Junior / Lady / Senior Lady)
-- **Seznam soutěžících** – tabelární přehled všech soutěžících
-- **Uložení změn** – tlačítko "Uložit" pro každého soutěžícího
+| Záložka | Co můžete dělat |
+|---|---|
+| **Zawody** (Závody) | Nahrát soubor `.cab` do vybraného žebříčku (žebříček musí nejprve existovat); upravit úroveň, násobitel a přiřazení k žebříčkům; smazat závod. |
+| **Ranking** (Žebříček) | Přidat, upravit a smazat žebříček (smazat lze jen prázdný); nastavit počet nejlepších závodů (0 = všechny); spojovat a rozdělovat závodníky. |
+| **Zawodnicy** (Závodníci) | Opravit jméno, příjmení a kategorii (kategorii lze i vymazat); odebrat závodníka ze závodu. |
+| **Użytkownicy** (Uživatelé) | Změnit své heslo, přidat a smazat účet (poslední nelze); zobrazit účty s hesly stále uloženými jako SHA-256. |
+| **Mapowanie Dywizji** (Mapování divizí) | Pro vybraný závod přiřadit divize ze souboru ke standardním, nastavit barvu `#RRGGBB`, zkopírovat mapování z jiného závodu. |
+| **Edytowanie Dywizji** (Úprava divizí) | Přidat, změnit a smazat standardní divize (divizi použitou v mapování smazat nelze). |
 
-#### Karta: Žebříčky
-- **Vytvorení žebříčku** – název + vícenásobný výběr soutěží
-- **Úprava žebříčku** – změna názvu a přiřazených soutěží
-- **Smazání žebříčku** – možné pouze pokud žebřík nemá soutěže
-- **Seznam žebříčků** – přehled jmen a přiřazení
+### Divize při importu
 
-#### ⚙️ Karta: Mapování Divizí (NOVÉ!)
+Soubor `.cab` obsahuje jen číslo divize (`DivId`) a u pistolových, PCC a mini rifle závodů může stejné číslo znamenat různé divize. Po kliknutí na **Dalej** (nahrát) panel zobrazí náhled; uloží se až po **Importuj**.
 
-Nová funkcionalita umožňující mapování importovaných názvů divizí na standardní IPSC divize.
+- **Szablon dywizji** (šablona divizí) překládá `DivId` na divizi. Výchozí je „Strzelba“ (brokovnice), druhá je „Pistolet / PCC / Mini Rifle“.
+- **Wklej wyniki** (vložit výsledky, nepovinné): na stránce s úplnými výsledky Ctrl+A, Ctrl+C a v poli Ctrl+V. Divize se přiřadí každému závodníkovi podle jména a příjmení (jmenovce rozliší čas). Je potřeba záhlaví se sloupci `Name` a `Div`. Text se neukládá.
+- Přednost: výsledky → volba v náhledu → šablona → výchozí název.
+- Upozornění (jiný druh zbraně, `DivId` mimo šablonu) import neblokují — tlačítko se změní na **Importuj mimo to** (přesto importovat).
+- **Zapisz jako szablon** (uložit jako šablonu) vytvoří šablonu z aktuálního přiřazení, nebo doplní šablonu téhož názvu.
+- „PC Optic“ znamená „PCC Optics“. Varianty Mini Rifle se sloučí do „Mini Rifle“, pokud je v závodě jen jedna z nich. Vlastní volba názvu se zapamatuje.
+- Již importované závody: **Mapowanie Dywizji** → vyberte závod → „Szablon i wklejone wyniki“. Uložení odstraní ruční přiřazení divizí tohoto závodu (barvy zůstanou).
+- Šablony se upravují na téže záložce v kartě „Szablony importu“.
 
-**Funkce:**
-- **Výběr soutěže** – selektor soutěží pro mapování divizí
-- **Automatická detekce** – systém automaticky sbírá všechny jedinečné názvy divizí z importovaných soutěží
-- **Mapování na standardy** – možnost přiřazení každé importované divize k jedné ze standardních IPSC divizí
-- **Kopírování mapování** – možnost zkopírování všech mapování z jedné soutěže do druhé
-- **Standardní divize** podporované:
-  - **Pistole:** Open, Standard, Standard Manual, Modified, Classic, Revolver, Optics
-  - **Pušky:** Mini Rifle, Production, Production Optics, PCC Optics, PCC Standard
-  - **Brok:** Karabin Open, Karabin Standard
-  - **Specializované:** PC Optic
+### Spojování a rozdělování závodníků
 
-**API koncové body:**
-- `GET /admin/api/divisions-mapping` – získat mapování pro soutěže
-- `POST /admin/api/divisions-mapping` – uložit/smazat mapování divize
-- `POST /admin/api/divisions-mapping/copy` – kopírovat mapování mezi soutěžemí
+WinMSS neposkytuje trvalý identifikátor závodníka, žebříček proto spojuje starty podle jména a divize. Opravy provedete v záložce **Ranking**, v sekci „Łączenie i rozdzielanie zawodników“ (spojování a rozdělování závodníků):
 
-**Výhody:**
-- Sjednocení názvů divizí mezi různými soutěžemí
-- Lepší správa mezisoutěžních žebříčků
-- Automatické používání mapování ve výsledcích a žebříčcích
+- zaškrtnuté starty jsou jedna osoba (například překlep nebo změněné příjmení);
+- nezaškrtnuté starty ze stejného řádku jsou někdo jiný (například jmenovec);
+- **Cofnij** (Zpět) obnoví automatické spojování;
+- **Do rozstrzygnięcia** (K rozhodnutí) označuje nový start, který odpovídá několika ručně nastaveným osobám nebo koliduje s jiným startem v tomtéž závodě.
 
-#### Karta: Uživatelé
-- **Změna hesla** – formulář pro změnu hesla přihlášeného uživatele
-- **Správa uživatelů** – tabulka všech uživatelů
-  - Vytvoření nového uživatele
-  - Smazání uživatele (ochrana – poslední uživatel se nemůže smazat)
----
+### Nastavení regionálního seznamu závodníků
 
-## Poslední aktualizace (2026)
+V seznamu závodníků závodu (záložka **Zawodnicy**) jsou osoby, které nejsou na [regionálním seznamu](https://ipsc-pl.org/zawodnicy), označeny fialově. Porovnává se jméno a příjmení (bez diakritiky a pořadí). Adresa a přepínač: „Lista zawodników regionu“ na této záložce; nastavení je v `data/lista.json`. Server potřebuje přístup k této stránce.
 
-### v2.4 - Mapování Divizí a PDF Export
-- ✅ **PDF Export** – export výsledků do PDF s oddělením podle divizí
-- ✅ **Mapování Divizí** – inteligentní mapování importovaných divizí na IPSC standardy
-- ✅ **Multilingvální podpora** – podpora 5 jazyků (PL, EN, DE, FR, CZ)
-- ✅ **Barvení divizí** – standardní IPSC barvy v rozhraní
-- ✅ **Pokročilé filtrování** – multi-select filtry pro divize a kategorie
-- ✅ **Automatický přepočet** – procenta pro filtroavané skupiny
-## Multilingvální podpora
+## Jak se počítá žebříček
 
-Aplikace podporuje dynamickou změnu jazyka bez obnovení stránky. Dostupné jazyky:
+- Výsledek v závodě = body v divizi ÷ nejlepší v divizi × 100 × násobitel závodu (násobitel 0 je platný).
+- Součet zahrnuje N nejlepších výsledků (0 = všechny).
+- DSQ se týká jen závodu, ve kterém nastala. Ze žebříčku vypadne závodník bez jediného platného výsledku.
+- Stejné výsledky znamenají stejné umístění (1, 1, 3).
+- Pokud se pod jedním názvem divize sejdou různé druhy zbraní, název dostane dodatek, například „Open (shotgun)“.
 
-- 🇵🇱 Polski
-- 🇬🇧 English
-- 🇩🇪 Deutsch
-- 🇨🇿 Čeština
-- 🇫🇷 Français
+Podrobnosti (polsky): [spec/flows/ranking-calculation.md](spec/flows/ranking-calculation.md).
 
-Podrobnou dokumentaci o multilingvální podpoře najdete v [MULTILINGUALITY_CZ.md](MULTILINGUALITY_CZ.md).
+## Import z WinMSS
+
+Archiv musí obsahovat `THEMATCH.XML`, `MEMBER.XML`, `ENROLLED.XML`, `STAGE.XML`, `SCORE.XML`. Volitelné: `CLUB.XML`, `SQUAD.XML`. Ostatní soubory se ignorují. Limity: nahrávaný soubor 100 MB, 200 souborů a 100 MB po rozbalení, 120 s na rozbalení. Podrobnosti (polsky): [spec/flows/cab-parsing.md](spec/flows/cab-parsing.md).
+
+Úroveň závodu se čte z názvu (například „Level 2“, „L3“); pokud tam není, použije se L1.
+
+### Divize (`DivId`)
+
+| DivId | Název | DivId | Název |
+|---|---|---|---|
+| 1 | Open | 8 | Classic |
+| 2 | Standard | 9 | Revolver |
+| 3 | Standard S2 | 10 | Open |
+| 4 | Modified | 11 | Standard |
+| 5 | Production | 12 | Standard Manual |
+| 6 | Production Optics | 13 | Modified |
+| 7 | Prod. Optics Carry | jiné | `Div<id>` |
+
+Na skutečném souboru byly ověřeny jen brokové divize (10–13). Názvy 1–9 ověřeny nejsou. Slovník: `DIVISION_NAMES` v `winmss_results.py`.
+
+### Kategorie (`CatId`)
+
+`0` žádná · `1` Lady · `2` Junior · `3` Senior · `4` Super Senior · `5` Super Junior · jiné `Cat<id>`. V panelu lze nastavit také Grand Senior a Senior Lady.
+
+## Skript CLI
+
+```bash
+python3 winmss_results.py                        # WinMSS.cab z aktuálního adresáře
+python3 winmss_results.py zavod.cab --overall    # jen celkové pořadí
+python3 winmss_results.py --stages               # s detaily stanovišť
+python3 winmss_results.py --stage-detail         # pořadí na každém stanovišti
+python3 winmss_results.py --csv vysledky.csv     # export CSV
+```
+
+CLI nepoužívá databázi ani mapování a úroveň neurčuje z názvu závodu (vždy ukazuje L1).
+
+## API
+
+Veřejné (bez přihlášení):
+
+| Metoda a adresa | Popis |
+|---|---|
+| `GET /api/matches` | Seznam závodů |
+| `GET /api/matches/{id}` | Výsledky závodu |
+| `GET /api/rankings` | Seznam žebříčků |
+| `GET /api/rankings/{id}` | Žebříček s daty závodů |
+| `GET /api/rankings/{id}/standings?div=…&category=…` | Pořadí spočítané serverem (`div` lze opakovat) |
+
+Vyžadují relaci administrátora (požadavky měnící data také token CSRF):
+
+| Metoda a adresa | Popis |
+|---|---|
+| `DELETE /api/matches/{id}` | Smazání závodu |
+| `GET`, `POST /admin/api/competitors/{matchId}` | Seznam a úprava závodníků |
+| `DELETE /admin/api/competitors/{matchId}/{compId}` | Odebrání závodníka |
+| `GET`, `POST /admin/api/rankings/{id}/identities` | Osoby v žebříčku a jejich spojování |
+| `DELETE /admin/api/rankings/{id}/identities/{groupId}` | Zrušení spojení |
+| `GET`, `POST /admin/api/divisions-mapping` | Mapování divizí |
+| `POST /admin/api/divisions-mapping/copy` | Kopírování mapování |
+| `GET`, `POST /admin/api/standard-divisions` | Standardní divize |
+| `PUT`, `DELETE /admin/api/standard-divisions/{id}` | Změna a smazání divize |
+| `POST /admin/api/import/preview` | Náhled importu (nic neukládá) |
+| `POST /admin/api/matches/{id}/divisions` | Šablona a vložené výsledky pro uložený závod |
+| `GET`, `POST /admin/api/import-templates` | Šablony importu |
+| `PUT`, `DELETE /admin/api/import-templates/{id}` | Změna a smazání šablony |
+| `DELETE /admin/api/division-aliases` | Zapomenutí názvu divize |
+| `POST /admin/config/region-list` | Nastavení regionálního seznamu závodníků |
+
+Formuláře panelu (`/admin/...`) a úplné kontrakty popisuje [spec/openapi.yaml](spec/openapi.yaml). Chyby JSON mají tvar `{"error": "…", "code": "…"}`.
+
+## Data a zálohování
+
+```
+data/
+├── config.json          # instance_id vygenerované při prvním startu
+└── {instance_id}.db     # databáze SQLite (režim WAL)
+```
+
+Zálohujte celý datový adresář při zastavené aplikaci (v režimu WAL leží vedle databáze soubory `-wal` a `-shm`). Databáze a soubory `.cab` obsahují osobní údaje.
+
+| Tabulka | Obsah |
+|---|---|
+| `users` | Účty; hesla jako PBKDF2-SHA256 (staré hashe SHA-256 se při přihlášení nahradí) |
+| `matches` | Metadata (`name`, `date`, `level`, `multiplier`) a výsledky v `data_json` |
+| `rankings`, `ranking_matches` | Žebříčky a přiřazené závody |
+| `ranking_identities` | Ruční spojování závodníků: klíč (`ranking_id`, `match_id`, `comp_id`), `group_id` |
+| `standard_divisions` | Standardní divize |
+| `division_mappings` | Klíč (`match_id`, `source_division`), `mapped_division_id`, `color` |
+| `import_templates`, `template_divisions` | Šablony importu (`DivId` → divize) |
+| `division_aliases` | Názvy divizí zapamatované z vložených výsledků |
+
+Verze schématu (aktuálně 3) je v `PRAGMA user_version`; migrace se spouštějí automaticky při startu. Nová databáze dostane divize: Modified, Open, Standard, Standard Manual, Classic, Rewolwer, Mini Rifle, Optics, Production, Production Optics, Mini Rifle Open, Mini Rifle Standard, PCC Optics, PCC Standard, Karabin Open, Karabin Standard, PC Iron.
+
+## Aktualizace ze starší verze
+
+1. Zazálohujte adresář `data/`.
+2. Nastavte `SECRET_KEY` (v Dockeru povinný) a znovu sestavte obraz: `docker compose up -d --build`. Výchozí port Compose je 3000.
+3. Databáze se zmigruje sama. Všichni se musí znovu přihlásit.
+4. Zkontrolujte staré importy: jména s entitami (např. `&apos;`) — nahrajte soubor znovu; chybnou úroveň opravte v panelu; prázdné závody smažte. Nový import vytvoří nový závod: je třeba ho přiřadit, namapovat divize a zopakovat ruční spojování závodníků.
+5. Změňte heslo, pokud instance používá přihlašovací údaje ze staré dokumentace.
+
+Odstraněné adresy: `/api/set-language`, `/api/translations`, `/api/analyze`, `/api/analyze-local`, `/api/check-local`. Překlady jsou na `/static/i18n/{lang}.json`, soubory se nahrávají v panelu; aplikace už sama nevyhledává `WinMSS.cab`.
+
+## Vývoj a testy
+
+```bash
+pip install -r requirements-dev.txt        # vyžaduje Python 3.11+
+python3 -m pytest tests/ --cov             # práh pokrytí 85 % (.coveragerc)
+```
+
+Testy v prohlížeči používají ve Windows Edge; v Linuxu nainstalujte `cabextract` a spusťte `python -m playwright install --with-deps chromium`. Pravidlo projektu: spec → test → kód ([README_SSD.md](README_SSD.md), polsky).
+
+```
+app.py                 # konfigurace Flasku, bezpečnostní hlavičky
+routes/                # public.py, admin.py, admin_api.py, common.py
+database.py            # SQLite, migrace, uživatelé
+ranking.py             # žebříček a spojování závodníků
+match_import.py        # prepare_match(): .cab → data závodu
+winmss_results.py      # parser .cab a CLI
+templates/  static/    # HTML, JavaScript (static/js/), překlady (static/i18n/)
+spec/                  # openapi.yaml, schémata, ADR, popisy toků
+tests/
+```
+
+Content-Security-Policy nepovoluje skripty vložené do HTML: místo `onclick` používejte atributy `data-action` a `data-confirm`.
+
+## Bezpečnost
+
+Jak nahlásit zranitelnost: [SECURITY.md](SECURITY.md).
 
 ## Licence
 
-Tento software je poskytován **zdarma**. Úplné licenční podmínky naleznete v souboru [LICENSE_CZ.md](LICENSE_CZ.md).
+Software je poskytován **zdarma**, „tak jak je“ — úplné podmínky v [LICENSE_CZ.md](LICENSE_CZ.md).
 
-### Důležité:
-- **Bez záruky** – Autor neodpovídá za chyby nebo škody
-- **Každý uživatel** si software používá **na své vlastní riziko**
-- **Požadavek na zachování** – Sekce "Sledujte nás na sociálních sítích" musí zůstat na hlavní stránce aplikace
-
-Dostupná je také [polská verze licence](LICENSE.md).
+- **Bez záruky** — autor neodpovídá za chyby ani škody.
+- Používáte jej **na vlastní odpovědnost**.
+- **Povinnost zachovat** — sekce „Sledujte nás na sociálních sítích“ s odkazy autora musí zůstat na viditelném místě hlavní stránky aplikace.

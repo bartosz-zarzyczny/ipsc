@@ -2,7 +2,8 @@
 
 **Źródłowe funkcje:** `winmss_results.extract_cab()`, `parse_winmss_xml()`, `load_data()`  
 **Dane wejściowe:** ścieżka do pliku `.cab` wyprodukowanego przez oprogramowanie WinMSS  
-**Dane wyjściowe:** słownik `data` z kluczami: `match`, `members`, `enrolled`, `stages`, `scores`, `clubs`, `squads`
+**Dane wyjściowe:** słownik `data` z kluczami: `match`, `members`, `enrolled`, `stages`, `scores`, `clubs`, `squads`  
+**Wywołujący:** `match_import.prepare_match()` (import w panelu) i `winmss_results.main()` (CLI)
 
 ---
 
@@ -14,12 +15,17 @@ plik .cab
     ▼
 extract_cab(cab_path, out_dir)
     │
+    ├─ check_cab(): sygnatura MSCF, najwyżej 200 plików i 100 MB po rozpakowaniu
+    │   (rozmiary ze spisu plików w nagłówku, przed rozpakowaniem)
+    │
     ├─ Sprawdź dostępność narzędzia:
     │    1. cabextract  (preferowane: cross-platform, brew install cabextract)
     │       └─ cabextract -d <out_dir> <cab_path>
-    │    2. expand      (wbudowane macOS/Windows)
-    │       └─ expand <cab_path> -F:* <out_dir>
+    │    2. expand.exe  (tylko Windows, zawsze %SystemRoot%\System32\expand.exe —
+    │       │            nie GNU `expand` z PATH, np. w Git Bash)
+    │       └─ expand.exe <cab_path> -F:* <out_dir>
     │    3. Żadne nie znalezione → RuntimeError z instrukcją instalacji
+    │    Proces jest przerywany po 120 s.
     │
     ▼
 Folder tymczasowy tmpdir (tempfile.mkdtemp)
@@ -35,7 +41,7 @@ load_data()
     │    ┌─────────────────┬───────────────────────────────────────────────┐
     │    │ Plik XML        │ Zawartość                                    │
     │    ├─────────────────┼───────────────────────────────────────────────┤
-    │    │ THEMATCH.XML    │ Metadane meczu: MatchName, MatchDt, MatchLevel│
+    │    │ THEMATCH.XML    │ MatchName, MatchDt, MatchLevel, FirearmId    │
     │    │ MEMBER.XML      │ Zawodnicy: MemberId, Lastname, Firstname,     │
     │    │                 │   Female, RegionId                            │
     │    │ ENROLLED.XML    │ Rejestracja: MemberId, CompId, DivId, CatId, │
@@ -48,13 +54,15 @@ load_data()
     │    │ SQUAD.XML       │ Grupy (używane tylko do wyświetlania)         │
     │    └─────────────────┴───────────────────────────────────────────────┘
     │
-    ├─ Jeśli plik nie istnieje → zwraca [] (nie rzuca wyjątku)
+    ├─ Wymagane: THEMATCH, MEMBER, ENROLLED, STAGE, SCORE — brak któregoś → CabError;
+    │   THEMATCH, ENROLLED i STAGE muszą zawierać co najmniej jeden wiersz
+    ├─ CLUB i SQUAD są opcjonalne (brak → [])
     │
     └─ Usuwa tmpdir (finally: shutil.rmtree)
     │
     ▼
 dict data = {
-    "match":    [ {MatchName, MatchDt, MatchLevel} ],
+    "match":    [ {MatchName, MatchDt, MatchLevel, FirearmId} ],
     "members":  [ {MemberId, Lastname, …}, … ],
     "enrolled": [ {MemberId, CompId, DivId, …}, … ],
     "stages":   [ {StageId, StageName, MaxPoints}, … ],
@@ -81,15 +89,11 @@ WinMSS używa formatu **XML rowset** wywodzącego się z ADO (ActiveX Data Objec
 
 ### Strategia parsowania (`parse_winmss_xml`)
 
-```python
-for m in re.finditer(r"<z:row\s+([^>]+)/>", content, re.DOTALL):
-    attrs = dict(re.findall(r"(\w+)='([^']*)'", m.group(1)))
-    rows.append(attrs)
-```
+Wiersz `<z:row … />` dopasowywany jest atrybut po atrybucie, więc wartość może zawierać
+`>` i `/`. Obsługiwane są oba rodzaje cudzysłowów, a encje XML są dekodowane
+(`html.unescape`).
 
 **Ograniczenia parsera regex:**
-- Wartości atrybutów **nie mogą** zawierać apostrofów `'` (brak obsługi encji XML).  
-  WinMSS w praktyce ich nie generuje.
 - Parser pomija elementy inne niż `<z:row … />` (np. deklaracje schematu `<z:Schema>`).
 - Wszystkie wartości są **stringami** — konwersja typów (int, float, bool) odbywa się
   w `build_results()`.
@@ -117,9 +121,10 @@ for m in re.finditer(r"<z:row\s+([^>]+)/>", content, re.DOTALL):
 | `"13"` | Modified     | Shotgun                        |
 | inne  | `Div<id>`     | Fallback — nieznane dywizje    |
 
-> **Uwaga:** DivId `"1"` i `"10"` mapują się na tę samą nazwę `"Open"`. W zawodach
-> mieszanych (pistolet + shotgun) może to powodować kolizje w widoku per-dywizja.
-> Rozwiązanie: funkcja admin mapowania dywizji (patrz [division-mapping.md](division-mapping.md)).
+> **Uwaga:** na prawdziwym pliku sprawdzono tylko DivId 10–13 (shotgun); nazwy 1–9 są
+> niezweryfikowane. DivId `"1"` i `"10"` mają tę samą nazwę `"Open"`. W rankingu dywizje
+> o tej samej nazwie, ale różnym `FirearmId`, nie są łączone
+> (patrz [ranking-calculation.md](ranking-calculation.md)).
 
 ### CatId → kategoria (`CATEGORY_NAMES`)
 
@@ -144,8 +149,14 @@ Pola: `Female`, `IsDisq` (w enrolled i scores).
 | Sytuacja | Zachowanie |
 |----------|-----------|
 | Brak narzędzia `cabextract` / `expand` | `RuntimeError` z komunikatem + instrukcją `brew install cabextract` |
-| Plik XML nieobecny w archiwum | `load()` zwraca `[]` — `build_results` traktuje jako pusty |
-| Błąd wypakowania (cabextract returncode ≠ 0) | `RuntimeError` z output stderr |
+| Brak sygnatury `MSCF`, uszkodzony spis plików, przekroczone limity | `CabError`, nic nie jest rozpakowywane |
+| Brak wymaganego pliku XML lub brak wierszy w THEMATCH / ENROLLED / STAGE | `CabError`, mecz nie jest zapisywany |
+| Brak CLUB.XML / SQUAD.XML | `load()` zwraca `[]` |
+| Rozpakowywanie dłuższe niż 120 s | `CabError` |
+| Błąd wypakowania (returncode ≠ 0) | `CabError` z komunikatem narzędzia |
+| `CabError` w panelu (`/admin/upload`) | przekierowanie z komunikatem (`flash`), nic nie jest zapisywane |
+| `CabError` w CLI | komunikat na stderr, kod wyjścia 1 |
+| Przesyłany plik większy niż 100 MB | `413` (`MAX_CONTENT_LENGTH`) |
 | Błąd odczytu XML (encoding) | `errors="replace"` — znak zastępczy `\ufffd`, parsowanie kontynuowane |
 | Zawodnik bez wyników na torze | `stage_scores[i] = None` |
 | ShootTime = 0 | HF = 0.0 (dzielenie przez zero zabezpieczone) |
@@ -156,5 +167,17 @@ Pola: `Female`, `IsDisq` (w enrolled i scores).
 
 `extract_cab()` wywołuje **zewnętrzny proces** (`subprocess.run`). W środowisku
 produkcyjnym Docker (patrz [Dockerfile](../../Dockerfile)) `cabextract` musi być
-zainstalowany w obrazie. W testach `extract_cab()` mockujemy — testy nie
-wymagają pliku `.cab` ani zewnętrznych narzędzi.
+zainstalowany w obrazie. Testy budują małe syntetyczne archiwa (`tests/cab_builder.py`)
+i rozpakowują je prawdziwym narzędziem; gdy go brakuje, te testy są pomijane.
+
+---
+
+## Po parsowaniu: `prepare_match()`
+
+`match_import.py` zamienia dane w słownik zapisywany w `matches.data_json`:
+
+- poziom zawodów: z nazwy (`LEVEL 2`, `LEVEL II`, `L2`, `L II`), a gdy brak — L1 (pole `MatchLevel` jest pomijane);
+- `match.firearm_id` z `FirearmId`, gdy jest liczbą;
+- `max_hf_by_div` dla każdego toru (`ranking.max_hf_by_division()`).
+
+CLI zawsze pokazuje L1.

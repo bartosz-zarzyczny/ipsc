@@ -144,6 +144,9 @@ components:
       required: [comp_id, firstname, lastname, name, division, category]
       additionalProperties: false
       properties:
+        on_region_list:
+          type: [boolean, "null"]
+          description: Czy zawodnik jest na liście regionu; null = nie sprawdzono
         comp_id:
           type: string
         firstname:
@@ -176,8 +179,9 @@ components:
             properties:
               mapped_division_id:
                 type: [integer, "null"]
-              mapped_division_color:
+              color:
                 type: [string, "null"]
+                pattern: "^#[0-9a-fA-F]{6}$"
         imported_divisions:
           type: array
           description: Distinct division names imported from WinMSS files.
@@ -207,6 +211,37 @@ components:
         created_at:
           type: string
 
+    ImportTemplate:
+      type: object
+      required: [name, divisions]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        firearm_id:
+          type: [integer, string, "null"]
+          description: FirearmId z WinMSS (1 pistolet / PCC / mini rifle, 3 strzelba)
+        divisions:
+          type: array
+          items:
+            type: object
+            required: [div_id, division]
+            properties:
+              div_id:
+                type: [integer, string]
+              division:
+                type: string
+              ambiguous:
+                type: boolean
+
+    DivisionAliasSource:
+      type: object
+      required: [source]
+      properties:
+        source:
+          type: string
+
   responses:
     NotFound:
       description: Zasób nie został znaleziony.
@@ -228,7 +263,10 @@ components:
             code: "auth_required"
 
     BadRequest:
-      description: Błędne dane wejściowe.
+      description: >
+        Błędne dane wejściowe. Każdy endpoint przyjmujący JSON zwraca 400
+        (`code: invalid_input`), gdy treść nie jest obiektem JSON, pole ma zły typ
+        albo liczba jest poza zakresem.
       content:
         application/json:
           schema:
@@ -257,6 +295,36 @@ components:
 # ---------------------------------------------------------------------------
 paths:
   # ── Public ────────────────────────────────────────────────────────────────
+
+  # ── Strony HTML ────────────────────────────────────────────────────────────
+
+  /:
+    get:
+      tags: [public]
+      operationId: indexPage
+      summary: Strona z wynikami
+      description: Przeglądarka wyników. Dane pobiera z `/api/...`, tłumaczenia z `/static/i18n/{lang}.json`.
+      responses:
+        "200":
+          description: Strona HTML.
+          content:
+            text/html:
+              schema:
+                type: string
+
+  /klasyczny:
+    get:
+      tags: [public]
+      operationId: classicPage
+      summary: Poprzedni wygląd strony z wynikami
+      description: Zostaje na czas przejściowy.
+      responses:
+        "200":
+          description: Strona HTML.
+          content:
+            text/html:
+              schema:
+                type: string
 
   /api/matches:
     get:
@@ -294,6 +362,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MatchResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
 
@@ -322,6 +392,8 @@ paths:
                 $ref: "#/components/schemas/OkResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
 
@@ -363,148 +435,198 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RankingResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
 
-  /api/translations:
+  /api/rankings/{rankingId}/standings:
     get:
       tags: [public]
-      operationId: getTranslations
-      summary: Słownik tłumaczeń
-      description: Zwraca plik JSON z tłumaczeniami UI dla wybranego języka.
+      operationId: getRankingStandings
+      summary: Klasyfikacja rankingu
+      description: >
+        Klasyfikacja policzona po stronie serwera (ranking.py), opcjonalnie
+        zawężona do dywizji i kategorii.
       parameters:
-        - name: lang
+        - name: rankingId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: div
           in: query
-          required: false
+          description: Dywizja (po mapowaniu); parametr można powtórzyć.
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: true
+        - name: category
+          in: query
           schema:
             type: string
-            enum: [pl, en, de, fr, cz]
-            default: pl
       responses:
         "200":
-          description: Obiekt tłumaczeń (struktura zależy od pliku i18n).
+          description: Zawodnicy w kolejności miejsc.
+          content:
+            application/json:
+              schema:
+                $ref: "./schemas/standings.json"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  # ── Admin API — łączenie zawodników w rankingu ─────────────────────────────
+
+  /admin/api/rankings/{rankingId}/identities:
+    parameters:
+      - name: rankingId
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+    get:
+      tags: [admin-api]
+      operationId: getRankingIdentities
+      summary: Osoby w rankingu i ich starty
+      description: >
+        Także zawodnicy bez ważnego wyniku (same DSQ). `needs_review` oznacza start,
+        którego nie dało się jednoznacznie przypisać do ręcznie ustawionej osoby.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Osoby posortowane po nazwisku.
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                required: [persons]
+                properties:
+                  persons:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, division, group_id, needs_review, entries]
+                      properties:
+                        name:
+                          type: string
+                        division:
+                          type: string
+                        group_id:
+                          type: [integer, "null"]
+                          description: Numer ręcznego ustawienia; null — łączenie automatyczne.
+                        needs_review:
+                          type: boolean
+                        entries:
+                          type: array
+                          items:
+                            type: object
+                            required: [match_id, comp_id, match_name, name, division, category]
+                            properties:
+                              match_id:
+                                type: integer
+                              comp_id:
+                                type: string
+                              match_name:
+                                type: string
+                              name:
+                                type: string
+                              division:
+                                type: string
+                              category:
+                                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
-
-  /api/set-language:
     post:
-      tags: [public]
-      operationId: setLanguage
-      summary: Ustaw język
-      description: Zapisuje wybrany język w ciasteczku (max-age 1 rok).
+      tags: [admin-api]
+      operationId: setRankingIdentity
+      summary: Ustaw wskazane starty jako jedną osobę
+      description: >
+        Zaznaczone starty to jedna osoba i nikt poza nimi: niezaznaczone starty z tych
+        samych wierszy zostają zapisane jako inne osoby. Jeden start wydziela imiennika.
+        Wymaga nagłówka `X-CSRFToken`.
+      security:
+        - sessionCookie: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [language]
+              required: [entries]
               properties:
-                language:
-                  type: string
-                  enum: [pl, en, de, fr, cz]
+                entries:
+                  type: array
+                  minItems: 1
+                  description: Najwyżej jeden start z każdych zawodów.
+                  items:
+                    type: object
+                    required: [match_id, comp_id]
+                    properties:
+                      match_id:
+                        type: integer
+                        minimum: 1
+                      comp_id:
+                        type: [integer, string]
       responses:
         "200":
-          description: Język ustawiony.
+          description: Zapisano.
           content:
             application/json:
               schema:
                 type: object
-                required: [status, language]
+                required: [ok, group_id]
                 properties:
-                  status:
-                    type: string
-                    enum: [ok]
-                  language:
-                    type: string
-        "400":
-          $ref: "#/components/responses/BadRequest"
-
-  /api/check-local:
-    get:
-      tags: [public]
-      operationId: checkLocalCab
-      summary: Sprawdź obecność WinMSS.cab
-      description: Informuje czy plik WinMSS.cab istnieje w katalogu roboczym serwera.
-      responses:
-        "200":
-          description: Status pliku.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [exists]
-                additionalProperties: false
-                properties:
-                  exists:
+                  ok:
                     type: boolean
-
-  /api/analyze:
-    post:
-      tags: [admin-api]
-      operationId: analyzeUpload
-      summary: Przetwórz i zapisz plik .cab
-      description: >
-        Przyjmuje plik .cab z wynikami WinMSS, przetwarza go przez `_prepare()`,
-        zapisuje w bazie i zwraca pełny wynik zawodów.
-        Wymaga sesji admina. Limit: 100 MB.
-      security:
-        - sessionCookie: []
-      requestBody:
-        required: true
-        content:
-          multipart/form-data:
-            schema:
-              type: object
-              required: [file]
-              properties:
-                file:
-                  type: string
-                  format: binary
-                  description: Plik .cab z wynikami WinMSS.
-      responses:
-        "200":
-          description: Zawody przetworzone i zapisane.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/MatchResult"
+                  group_id:
+                    type: integer
         "400":
           $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "500":
-          $ref: "#/components/responses/ServerError"
-
-  /api/analyze-local:
-    get:
-      tags: [admin-api]
-      operationId: analyzeLocal
-      summary: Przetwórz lokalny WinMSS.cab
-      description: >
-        Przetwarza plik WinMSS.cab z katalogu roboczego serwera.
-        Używane głównie przy lokalnym uruchamianiu aplikacji.
-        Wymaga sesji admina.
-      security:
-        - sessionCookie: []
-      responses:
-        "200":
-          description: Zawody przetworzone i zapisane.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/MatchResult"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
-        "500":
-          $ref: "#/components/responses/ServerError"
+
+  /admin/api/rankings/{rankingId}/identities/{groupId}:
+    delete:
+      tags: [admin-api]
+      operationId: deleteRankingIdentity
+      summary: Cofnij ręczne ustawienie
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: rankingId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: groupId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Cofnięto.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   # ── Admin API — Competitors ────────────────────────────────────────────────
 
@@ -536,6 +658,16 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/CompetitorSummary"
+                  region_list:
+                    type: object
+                    description: Stan listy regionu
+                    properties:
+                      enabled:
+                        type: boolean
+                      count:
+                        type: integer
+                      error:
+                        type: [string, "null"]
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -564,7 +696,7 @@ paths:
               required: [comp_id, firstname, lastname]
               properties:
                 comp_id:
-                  type: string
+                  type: [integer, string]
                 firstname:
                   type: string
                   minLength: 1
@@ -573,7 +705,9 @@ paths:
                   minLength: 1
                 category:
                   type: string
-                  description: Pusta wartość oznacza brak kategorii.
+                  description: >
+                    Pusty tekst usuwa kategorię zawodnika; pominięcie pola (lub null)
+                    zostawia ją bez zmian.
       responses:
         "200":
           description: Zawodnik zaktualizowany.
@@ -659,7 +793,7 @@ paths:
       summary: Ustaw/zaktualizuj mapowanie dywizji
       description: >
         Tworzy lub aktualizuje mapowanie źródłowej nazwy dywizji (z WinMSS)
-        na standardową dywizję IPSC. Podanie pustego `mapped_division_id`
+        na standardową dywizję IPSC. Nieistniejąca dywizja: 400, nieistniejące zawody: 404. Podanie pustego `mapped_division_id`
         usuwa mapowanie dywizji (zachowując ewentualny kolor).
       security:
         - sessionCookie: []
@@ -683,7 +817,10 @@ paths:
                   description: ID standardowej dywizji. null lub brak = usuń mapowanie ID.
                 mapped_division_color:
                   type: [string, "null"]
-                  description: Opcjonalny kolor CSS dla UI (np. '#ff0000'). null = usuń kolor.
+                  pattern: "^#[0-9a-fA-F]{6}$"
+                  description: >
+                    Opcjonalny kolor etykiety w formacie #RRGGBB (np. '#ff0000').
+                    null lub pusty napis = usuń kolor. Inna wartość: 400 (`invalid_color`).
       responses:
         "200":
           description: Mapowanie zapisane.
@@ -695,6 +832,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/ServerError"
 
@@ -736,6 +875,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/ServerError"
 
@@ -841,6 +982,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
     delete:
       tags: [admin-api]
@@ -866,15 +1009,231 @@ paths:
               schema:
                 $ref: "#/components/schemas/OkResponse"
         "400":
-          description: Usunięcie odrzucone (dywizja używana w mapowaniach lub nie istnieje).
+          description: Usunięcie odrzucone (dywizja używana w mapowaniach).
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   # ── Admin API — Users ──────────────────────────────────────────────────────
+
+  /admin/api/import/preview:
+    post:
+      tags: [admin]
+      operationId: previewImport
+      summary: Podgląd dywizji z pliku .cab (niczego nie zapisuje)
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                template_id:
+                  type: string
+                results:
+                  type: string
+                choices:
+                  type: string
+      responses:
+        "200":
+          description: 'Plan przypisania: `match`, `divisions`, `names`, `results`, `warnings`'
+        "400":
+          description: Niepoprawny plik lub pole
+        "401":
+          description: Wymagane zalogowanie
+  /admin/api/matches/{matchId}/divisions:
+    post:
+      tags: [admin]
+      operationId: setMatchDivisions
+      summary: Szablon i wklejone wyniki dla zapisanych zawodów
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: matchId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                template_id:
+                  type: string
+                results:
+                  type: string
+                choices:
+                  type: string
+                apply:
+                  type: string
+                  enum: ["", "0", "1"]
+                save_template:
+                  type: string
+                  maxLength: 60
+      responses:
+        "200":
+          description: Plan przypisania i `changed`; z `apply=1` zapisuje i usuwa ręczne przypisania dywizji zawodów
+        "400":
+          description: Niepoprawne pole
+        "401":
+          description: Wymagane zalogowanie
+        "404":
+          description: Nie ma takich zawodów
+  /admin/api/import-templates:
+    get:
+      tags: [admin]
+      operationId: listImportTemplates
+      summary: Szablony importu, zapamiętane nazwy i dywizje standardowe
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: '`templates`, `aliases`, `standard_divisions`'
+        "401":
+          description: Wymagane zalogowanie
+    post:
+      tags: [admin]
+      operationId: addImportTemplate
+      summary: Nowy szablon importu
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportTemplate"
+      responses:
+        "201":
+          description: Utworzono
+        "400":
+          description: Niepoprawne dane
+        "401":
+          description: Wymagane zalogowanie
+        "409":
+          description: Nazwa zajęta
+  /admin/api/import-templates/{templateId}:
+    put:
+      tags: [admin]
+      operationId: updateImportTemplate
+      summary: Zastąp nazwę i wpisy szablonu
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: templateId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportTemplate"
+      responses:
+        "200":
+          description: Zapisano
+        "400":
+          description: Niepoprawne dane
+        "401":
+          description: Wymagane zalogowanie
+        "404":
+          description: Nie ma szablonu
+        "409":
+          description: Nazwa zajęta
+    delete:
+      tags: [admin]
+      operationId: deleteImportTemplate
+      summary: Usuń szablon
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: templateId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Usunięto
+        "401":
+          description: Wymagane zalogowanie
+        "404":
+          description: Nie ma szablonu
+  /admin/api/division-aliases:
+    delete:
+      tags: [admin]
+      operationId: deleteDivisionAlias
+      summary: Usuń zapamiętaną nazwę dywizji
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DivisionAliasSource"
+      responses:
+        "200":
+          description: Usunięto
+        "400":
+          description: Niepoprawne dane
+        "401":
+          description: Wymagane zalogowanie
+        "404":
+          description: Nie ma takiej nazwy
+  /admin:
+    get:
+      tags: [admin-ui]
+      operationId: adminPanel
+      summary: Panel administracyjny
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: tab
+          in: query
+          required: false
+          description: Zakładka otwierana po przekierowaniu z formularza.
+          schema:
+            type: string
+            enum: [rankings, users]
+        - name: edit_ranking_id
+          in: query
+          required: false
+          description: Ranking otwierany w formularzu edycji.
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Strona HTML panelu.
+          content:
+            text/html:
+              schema:
+                type: string
+        "302":
+          description: Brak ważnej sesji — przekierowanie na `/admin/login`.
+        "400":
+          description: "`edit_ranking_id` poza zakresem liczbowym."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /admin/users:
     get:
@@ -899,7 +1258,10 @@ paths:
       tags: [admin-ui]
       operationId: createUser
       summary: Utwórz nowego użytkownika (formularz)
-      description: Przyjmuje dane formularza i przekierowuje z powrotem do panelu admina.
+      description: >
+        Przyjmuje dane formularza i przekierowuje z powrotem do panelu admina.
+        Sukces, zajęty login, za krótkie hasło lub puste pola są zgłaszane
+        komunikatem w sesji (flash).
       security:
         - sessionCookie: []
       requestBody:
@@ -926,6 +1288,7 @@ paths:
       summary: Usuń użytkownika (formularz)
       description: >
         Usuwa użytkownika. Odmawia gdy jest to ostatni użytkownik w systemie.
+        Wynik (także odmowa) jest zgłaszany komunikatem w sesji (flash).
         Przekierowuje do panelu admina.
       security:
         - sessionCookie: []
@@ -966,7 +1329,9 @@ paths:
                   format: password
       responses:
         "302":
-          description: Przekierowanie do panelu admina z parametrem success lub error.
+          description: >
+            Przekierowanie do panelu admina. Wynik operacji jest przekazywany
+            komunikatem w sesji (flash), nie w adresie URL.
 
   # ── Admin UI — Authentication ──────────────────────────────────────────────
 
@@ -1022,6 +1387,29 @@ paths:
 
   # ── Admin UI — Match management ────────────────────────────────────────────
 
+  /admin/config/region-list:
+    post:
+      tags: [admin-ui]
+      operationId: saveRegionList
+      summary: Adres listy zawodników regionu i włącznik sprawdzania
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [region_list_url]
+              properties:
+                region_list_url:
+                  type: string
+                region_list_enabled:
+                  type: string
+      responses:
+        "302":
+          description: Przekierowanie do panelu z komunikatem.
+
   /admin/upload:
     post:
       tags: [admin-ui]
@@ -1042,9 +1430,29 @@ paths:
                   format: binary
                 ranking_id:
                   type: integer
+                template_id:
+                  type: string
+                  description: Id szablonu importu; pusty lub brak = bez szablonu
+                results:
+                  type: string
+                  description: >
+                    Pełne wyniki wklejone jako tekst (nagłówek z kolumnami `Name` i `Div`,
+                    kolumny rozdzielone tabulatorami). Tekst nie jest zapisywany.
+                choices:
+                  type: string
+                  description: 'JSON `{"names": {nazwa: dywizja}, "div_ids": {DivId: dywizja}}`'
+                save_template:
+                  type: string
+                  maxLength: 60
+                  description: Nazwa szablonu do utworzenia lub uzupełnienia
       responses:
         "302":
-          description: Przekierowanie do panelu admina z parametrem success lub error.
+          description: >
+            Przekierowanie do panelu admina. Ostrzeżenia o dywizjach nie blokują importu
+            (komunikat kategorii `warning`). Wynik operacji jest przekazywany
+            komunikatem w sesji (flash), nie w adresie URL. Zapis zawodów i przypisanie
+            do rankingu to jedna transakcja: nieistniejący ranking lub niepoprawny
+            plik oznacza, że nic nie zostało zapisane.
 
   /admin/matches/update:
     post:
@@ -1078,7 +1486,10 @@ paths:
                     type: integer
       responses:
         "302":
-          description: Przekierowanie do panelu admina.
+          description: >
+            Przekierowanie do panelu admina z komunikatem (flash). Zmiany są zapisywane
+            w całości albo wcale: nieznane zawody lub ranking, nieliczbowy mnożnik,
+            poziom albo id rankingu nie zmieniają niczego.
 
   /admin/matches/assign-rankings:
     post:
@@ -1109,14 +1520,19 @@ paths:
                     type: integer
       responses:
         "302":
-          description: Przekierowanie do panelu admina.
+          description: >
+            Przekierowanie do panelu admina z komunikatem (flash). Zmiany są zapisywane
+            w całości albo wcale: nieznane zawody lub ranking, nieliczbowy mnożnik,
+            poziom albo id rankingu nie zmieniają niczego.
 
   /admin/delete/{matchId}:
     post:
       tags: [admin-ui]
       operationId: adminDeleteMatchForm
       summary: Usuń zawody (formularz)
-      description: Usuwa zawody i przekierowuje do panelu admina.
+      description: >
+        Usuwa zawody i przekierowuje do panelu admina z komunikatem (flash),
+        także gdy takich zawodów nie ma.
       security:
         - sessionCookie: []
       parameters:

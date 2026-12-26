@@ -3,43 +3,12 @@ test_api_public.py — testy kontraktowe publicznych endpointów API
 
 Weryfikuje że:
   - kształt odpowiedzi jest zgodny ze spec/schemas/match.json i ranking.json
-  - kody HTTP są poprawne (200, 404)
+  - kody HTTP są poprawne (200, 400, 404)
   - endpointy są dostępne bez autentykacji
 """
-import json
 import pytest
-import jsonschema
-import pathlib
 
-
-# ---------------------------------------------------------------------------
-# Helpers — walidacja JSON Schema
-# ---------------------------------------------------------------------------
-
-SCHEMAS_DIR = pathlib.Path(__file__).parent.parent / "spec" / "schemas"
-
-def _load_schema(name: str) -> dict:
-    return json.loads((SCHEMAS_DIR / name).read_text())
-
-
-def _validate(data, schema_name: str):
-    """Waliduje dane względem schematu. Rzuca AssertionError przy błędzie."""
-    schema = _load_schema(schema_name)
-    # Budujemy resolver dla $ref między plikami schematów
-    store = {}
-    for p in SCHEMAS_DIR.glob("*.json"):
-        s = json.loads(p.read_text())
-        store[s["$id"]] = s
-    resolver = jsonschema.RefResolver(
-        base_uri=f"file://{SCHEMAS_DIR}/",
-        referrer=schema,
-        store={f"file://{SCHEMAS_DIR}/{k}": v for k, v in store.items()},
-    )
-    validator = jsonschema.Draft202012Validator(schema, resolver=resolver)
-    errors = list(validator.iter_errors(data))
-    assert not errors, f"Schema '{schema_name}' błędy:\n" + "\n".join(
-        f"  {e.json_path}: {e.message}" for e in errors
-    )
+from schema_validation import validate as _validate
 
 
 # ---------------------------------------------------------------------------
@@ -207,43 +176,64 @@ class TestGetRanking:
         assert seeded_match_id in data["match_ids"]
 
 
-# ---------------------------------------------------------------------------
-# GET /api/translations
-# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("url", [
+    "/api/matches/{}", "/api/rankings/{}", "/api/rankings/{}/standings",
+])
+def test_id_out_of_range_returns_documented_400(client, url):
+    """Liczba spoza zakresu SQLite: 400 (opisane w openapi.yaml), nie 500."""
+    r = client.get(url.format(2 ** 63))
 
-class TestTranslations:
-    def test_default_language_returns_200(self, client):
-        r = client.get("/api/translations")
-        assert r.status_code == 200
-
-    def test_returns_dict(self, client):
-        data = client.get("/api/translations").get_json()
-        assert isinstance(data, dict)
-
-    def test_polish_language_explicit(self, client):
-        r = client.get("/api/translations?lang=pl")
-        assert r.status_code == 200
-
-    def test_english_language(self, client):
-        r = client.get("/api/translations?lang=en")
-        assert r.status_code == 200
-
-    def test_unknown_language_falls_back_to_pl(self, client):
-        # Nieznany język — fallback do pl (nie 404)
-        r = client.get("/api/translations?lang=xx")
-        assert r.status_code == 200
+    assert r.status_code == 400
+    _validate(r.get_json(), "error.json")
 
 
 # ---------------------------------------------------------------------------
-# GET /api/check-local
+# Usunięte endpointy (PLAN.md P3.2)
 # ---------------------------------------------------------------------------
 
-class TestCheckLocal:
-    def test_returns_200(self, client):
-        r = client.get("/api/check-local")
-        assert r.status_code == 200
+@pytest.mark.parametrize("method,url", [
+    ("get", "/api/translations"),
+    ("post", "/api/set-language"),
+    ("get", "/api/check-local"),
+    ("post", "/api/analyze"),
+    ("get", "/api/analyze-local"),
+])
+def test_removed_endpoints_return_404(admin_client, method, url):
+    assert getattr(admin_client, method)(url).status_code == 404
 
-    def test_returns_exists_field(self, client):
-        data = client.get("/api/check-local").get_json()
-        assert "exists" in data
-        assert isinstance(data["exists"], bool)
+
+@pytest.mark.parametrize("lang", ["pl", "en", "de", "fr", "cz"])
+def test_translations_are_served_as_static_files(client, lang):
+    response = client.get(f"/static/i18n/{lang}.json")
+
+    assert response.status_code == 200
+    assert isinstance(response.get_json(), dict)
+    response.close()
+
+
+# ---------------------------------------------------------------------------
+# Kontrakt błędów (PLAN.md P3.1, ADR 004)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("method,url", [
+    ("get", "/api/matches/999"),
+    ("delete", "/api/matches/999"),
+    ("get", "/api/rankings/999"),
+    ("get", "/api/rankings/999/standings"),
+    ("get", "/admin/api/competitors/999"),
+    ("delete", "/admin/api/competitors/999/1"),
+])
+def test_missing_resource_error_has_code(admin_client, method, url):
+    response = getattr(admin_client, method)(url)
+
+    assert response.status_code == 404
+    _validate(response.get_json(), "error.json")
+    assert response.get_json()["code"] == "not_found"
+
+
+def test_unauthenticated_ajax_error_has_code(client):
+    response = client.delete("/api/matches/1", headers={"X-Requested-With": "XMLHttpRequest"})
+
+    assert response.status_code == 401
+    _validate(response.get_json(), "error.json")
+    assert response.get_json()["code"] == "auth_required"

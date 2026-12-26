@@ -101,5 +101,18 @@
     "german": "Deutsch",
     "czech": "Čeština",
     "french": "Français"
+  },
+  "app": {
+    "classic": "Version précédente de la page",
+    "counted": "les {n} meilleurs comptent",
+    "allCounted": "tous les résultats comptent",
+    "hintRanking": "Cliquez sur un compétiteur pour l'ajouter au graphique ({n} au plus). Barré ou point vide = résultat non compté.",
+    "hintMatch": "Cliquez sur un compétiteur pour le comparer sur le graphique ({n} au plus). ▸ affiche les parcours.",
+    "remove": "Retirer du graphique",
+    "notCounted": "non compté",
+    "copied": "Copié",
+    "results": "Résultats",
+    "noRankings": "Aucun classement.",
+    "noMatches": "Aucune compétition."
   }
 }

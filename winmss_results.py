@@ -12,6 +12,7 @@ Użycie:
 """
 
 from __future__ import annotations
+import html
 import re
 import sys
 import os
@@ -19,6 +20,7 @@ import csv
 import subprocess
 import tempfile
 import shutil
+import struct
 import argparse
 from collections import defaultdict
 from typing import Optional
@@ -58,6 +60,13 @@ CATEGORY_NAMES = {
 # Pomocnicze funkcje parsowania
 # ---------------------------------------------------------------------------
 
+# Wartość atrybutu może zawierać ">" i "/", dlatego wiersz dopasowujemy
+# atrybut po atrybucie, a nie "do pierwszego >".
+_ROW_RE = re.compile(r"""<z:row((?:\s+[\w:]+\s*=\s*(?:'[^']*'|"[^"]*"))+)\s*/>""")
+_NUMERIC_ID_RE = re.compile(r"[0-9]+")
+_ATTR_RE = re.compile(r"""([\w:]+)\s*=\s*(?:'([^']*)'|"([^"]*)")""")
+
+
 def parse_winmss_xml(path: str) -> list[dict]:
     """
     Parsuje plik XML w formacie rowset (ADO/WinMSS) i zwraca listę słowników.
@@ -66,39 +75,103 @@ def parse_winmss_xml(path: str) -> list[dict]:
     with open(path, "r", encoding="utf-8", errors="replace") as f:
         content = f.read()
     rows = []
-    for m in re.finditer(r"<z:row\s+([^>]+)/>", content, re.DOTALL):
-        attr_str = m.group(1)
-        attrs = dict(re.findall(r"(\w+)='([^']*)'", attr_str))
-        rows.append(attrs)
+    for m in _ROW_RE.finditer(content):
+        rows.append({
+            name: html.unescape(single or double)
+            for name, single, double in _ATTR_RE.findall(m.group(1))
+        })
     return rows
+
+
+# Limity rozpakowywania. Prawdziwy plik z zawodów ma kilkanaście plików XML
+# i poniżej 1 MB po rozpakowaniu, więc zapas jest ponad stukrotny.
+MAX_CAB_FILES = 200
+MAX_UNPACKED_BYTES = 100 * 1024 * 1024
+EXTRACT_TIMEOUT_SECONDS = 120
+
+# Bez tych plików wynik byłby pustym albo bezimiennym meczem
+REQUIRED_FILES = ("THEMATCH.XML", "MEMBER.XML", "ENROLLED.XML", "STAGE.XML", "SCORE.XML")
+
+
+class CabError(RuntimeError):
+    """Plik nie jest poprawnym archiwum WinMSS. Treść można pokazać użytkownikowi."""
+
+
+def _find_expand() -> Optional[str]:
+    """
+    Systemowe narzędzie `expand` z Windows. Na innych systemach polecenie o tej
+    nazwie zamienia tabulatory na spacje, a w Git Bash to ono bywa pierwsze w PATH.
+    """
+    if sys.platform != "win32":
+        return None
+    path = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "expand.exe")
+    return path if os.path.isfile(path) else None
+
+
+def check_cab(cab_path: str) -> None:
+    """
+    Sprawdza nagłówek i spis plików archiwum, zanim cokolwiek zostanie
+    rozpakowane: sygnaturę MSCF, liczbę plików i ich łączny rozmiar.
+    """
+    broken = CabError("Plik .cab jest uszkodzony")
+    with open(cab_path, "rb") as f:
+        header = f.read(36)
+        if len(header) < 36 or header[:4] != b"MSCF":
+            raise CabError("To nie jest archiwum .cab")
+        first_entry = struct.unpack_from("<I", header, 16)[0]
+        count = struct.unpack_from("<H", header, 28)[0]
+        if count > MAX_CAB_FILES:
+            raise CabError("Archiwum zawiera zbyt wiele plików")
+
+        f.seek(first_entry)
+        total = 0
+        for _ in range(count):
+            entry = f.read(16)
+            if len(entry) < 16:
+                raise broken
+            total += struct.unpack_from("<I", entry)[0]
+            # Nazwa pliku zakończona bajtem zerowym
+            for _ in range(257):
+                char = f.read(1)
+                if char == b"\0":
+                    break
+                if not char:
+                    raise broken
+            else:
+                raise broken
+    if total > MAX_UNPACKED_BYTES:
+        raise CabError("Zawartość archiwum po rozpakowaniu jest zbyt duża")
+
+
+def _run_extractor(command: list) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(
+            command, capture_output=True, text=True, errors="replace",
+            timeout=EXTRACT_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        raise CabError("Rozpakowywanie pliku .cab trwało zbyt długo") from None
 
 
 def extract_cab(cab_path: str, out_dir: str) -> None:
     """Rozpakowuje plik .cab przy użyciu cabextract lub expand (Windows)."""
+    check_cab(cab_path)
+
     cabextract = shutil.which("cabextract")
+    expand = _find_expand()
     if cabextract:
-        result = subprocess.run(
-            [cabextract, "-d", out_dir, cab_path],
-            capture_output=True, text=True
+        command = [cabextract, "-d", out_dir, cab_path]
+    elif expand:
+        command = [expand, cab_path, "-F:*", out_dir]
+    else:
+        raise RuntimeError(
+            "Nie znaleziono narzędzia do rozpakowywania .cab.\n"
+            "Zainstaluj cabextract (np. apt install cabextract, brew install cabextract)."
         )
-        if result.returncode != 0:
-            raise RuntimeError(f"cabextract błąd:\n{result.stderr}")
-        return
 
-    # macOS/Windows: próba z expand
-    expand = shutil.which("expand")
-    if expand:
-        result = subprocess.run(
-            [expand, cab_path, "-F:*", out_dir],
-            capture_output=True, text=True
-        )
-        if result.returncode == 0:
-            return
-
-    raise RuntimeError(
-        "Nie znaleziono narzędzia do rozpakowywania .cab.\n"
-        "Zainstaluj cabextract: brew install cabextract"
-    )
+    result = _run_extractor(command)
+    if result.returncode != 0:
+        raise CabError(f"Nie udało się rozpakować pliku .cab:\n{result.stdout}{result.stderr}")
 
 
 # ---------------------------------------------------------------------------
@@ -113,6 +186,10 @@ def load_data(cab_path: str) -> dict:
 
         # Mapowanie nazw plików (case-insensitive) → ścieżki
         file_map = {f.upper(): os.path.join(tmpdir, f) for f in os.listdir(tmpdir)}
+
+        missing = [name for name in REQUIRED_FILES if name not in file_map]
+        if missing:
+            raise CabError(f"W archiwum brakuje plików WinMSS: {', '.join(missing)}")
 
         def load(name):
             path = file_map.get(name.upper())
@@ -129,6 +206,10 @@ def load_data(cab_path: str) -> dict:
             "clubs":    load("CLUB.XML"),
             "squads":   load("SQUAD.XML"),
         }
+        empty = [name for key, name in (("match", "THEMATCH.XML"), ("enrolled", "ENROLLED.XML"),
+                                        ("stages", "STAGE.XML")) if not data[key]]
+        if empty:
+            raise CabError(f"Pliki bez danych: {', '.join(empty)}")
         return data
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
@@ -166,8 +247,14 @@ def build_results(data: dict) -> tuple[dict, list, list]:
     for enr in data["enrolled"]:
         member_id = enr.get("MemberId", "")
         member    = members.get(member_id, {})
+        # Identyfikatory słownikowe to liczby — inna treść z pliku nie może
+        # trafić do nazwy dywizji ani kategorii.
         div_id    = enr.get("DivId", "?")
         cat_id    = enr.get("CatId", "0")
+        if not _NUMERIC_ID_RE.fullmatch(div_id):
+            div_id = "?"
+        if not _NUMERIC_ID_RE.fullmatch(cat_id):
+            cat_id = "?"
         is_disq   = enr.get("IsDisq", "False").lower() == "true"
 
         division = DIVISION_NAMES.get(div_id, f"Div{div_id}")
@@ -627,13 +714,23 @@ def main():
     )
     args = parser.parse_args()
 
+    # Przekierowane wyjście na Windows używa cp1250/cp1252, które nie mają
+    # części znaków z tabel — bez tego program kończy się UnicodeEncodeError.
+    for stream in (sys.stdout, sys.stderr):
+        if not stream.isatty() and hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+
     cab_path = args.cabfile
     if not os.path.exists(cab_path):
         print(f"Błąd: nie znaleziono pliku '{cab_path}'", file=sys.stderr)
         sys.exit(1)
 
     print(f"Wczytywanie: {cab_path} ...")
-    data = load_data(cab_path)
+    try:
+        data = load_data(cab_path)
+    except CabError as exc:
+        print(f"Błąd: {exc}", file=sys.stderr)
+        sys.exit(1)
 
     match_info, stages, competitors = build_results(data)
     ranked = rank_competitors(competitors)
@@ -644,7 +741,7 @@ def main():
     print("=" * 70)
     match_name = match_info.get("MatchName", "(brak nazwy)")
     match_date = match_info.get("MatchDt", "")[:10]
-    match_lvl  = int(match_info.get("MatchLevel", 0)) + 1
+    match_lvl  = 1
     n_stages   = len(stages)
     n_comps    = len(competitors)
     print(f"  {match_name}")

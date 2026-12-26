@@ -1,428 +1,305 @@
 # IPSC — Résultats IPSC
 
-Un outil pour extraire et afficher les résultats des compétitions de tir IPSC à partir de fichiers WinMSS `.cab`.
+Application web qui publie les résultats de compétitions de tir IPSC à partir de fichiers WinMSS `.cab` : résultats d'une compétition, classement sur plusieurs compétitions, export CSV et PDF. Elle s'adresse aux organisateurs qui veulent importer le fichier WinMSS et envoyer un lien aux compétiteurs.
 
-## Structure du projet
+Autres langues : [Polski](README.md) · [English](README_ENG.md) · [Čeština](README_CZ.md) · [Deutsch](README_DE.md)
 
-```
-├── WinMSS.cab                    # Fichier avec données de compétition (export WinMSS)
-├── data/                         # Dossier avec base de données et configuration (persistant dans Docker)
-│   ├── config.json               # Configuration d'instance générée automatiquement
-│   └── {instance_id}.db          # Base de données SQLite (nommée de manière unique par instance)
-├── winmss_results.py             # Script CLI – résultats dans le terminal / export CSV
-├── app.py                        # Serveur Flask – interface utilisateur web
-├── database.py                   # Couche de base de données (ORM)
-├── docker-compose.yml            # Configuration Docker Compose
-├── Dockerfile                    # Spécification du conteneur
-├── .env                          # Variables d'environnement (SECRET_KEY – NE PAS committer dans le dépôt)
-├── .env_copy                     # Modèle pour .env (copier comme .env et remplir)
-├── static/i18n/                  # Fichiers de traduction (support multilingue)
-└── templates/
-    ├── index.html                # Frontend (navigateur de résultats)
-    ├── admin.html                # Panneau d'administration (compétitions + classements + utilisateurs)
-    └── admin_login.html          # Formulaire de connexion
-```
-
-## Exigences
-
-- **Python 3.9+**
-- **Flask** — `pip install flask`
-- **cabextract** — pour extraire les fichiers `.cab`
-  ```bash
-  brew install cabextract   # macOS
-  ```
-
-## Lancement de l'application
-
-### Localement (sans Docker)
+## Démarrage rapide (Docker)
 
 ```bash
-python3 app.py
-# → le navigateur s'ouvrira sur http://localhost:5000
+cp .env_copy .env
+python3 -c "import secrets; print(secrets.token_hex(32))"   # collez le résultat dans .env après SECRET_KEY=
+docker compose up -d --build
+docker compose logs | grep "Hasło startowe"                 # mot de passe de l'utilisateur admin
 ```
 
-### Dans un conteneur Docker
+1. Ouvrez `http://localhost:3000/admin` et connectez-vous avec `admin`.
+2. Changez le mot de passe (onglet **Użytkownicy** / Utilisateurs).
+3. Créez un classement (onglet **Ranking**), puis importez le fichier `.cab` (onglet **Zawody** / Compétitions).
+4. Les résultats sont publics sur `http://localhost:3000/`.
 
-#### Option 1: Docker Compose (recommandé)
+## Prérequis
+
+| Mode d'exécution | Prérequis |
+|---|---|
+| Docker (recommandé) | Docker avec Docker Compose |
+| En local | Python 3.10+ et un outil d'extraction `.cab` : sous Windows, `expand.exe` du système suffit ; sous Linux et macOS il faut `cabextract` (`sudo apt install cabextract`, `brew install cabextract`) |
+
+Le navigateur charge Bootstrap, les icônes et html2pdf depuis un CDN (cdn.jsdelivr.net, cdnjs.cloudflare.com) ; il lui faut donc un accès à Internet.
+
+## Exécution en local
 
 ```bash
-# Instance par défaut – port 3000, nom de conteneur par défaut
-docker-compose up --build
-
-# Ou en arrière-plan
-docker-compose up -d
+pip install -r requirements.txt
+python3 app.py          # Windows : python app.py
 ```
 
-**Exécuter plusieurs instances sur un VPS:**
+L'application écoute sur le port **5000** sur toutes les interfaces (elle est donc visible sur le réseau local) et ouvre le navigateur. Il s'agit du serveur de développement de Flask ; pour publier sur Internet, utilisez Docker.
 
-Pour éviter les conflits entre instances, utilisez l'indicateur `-p` (project-name). Chaque projet doit avoir un nom unique:
+Le fichier `.env` n'est pas lu dans ce mode. Sans la variable `SECRET_KEY`, l'application génère une clé aléatoire au démarrage : il faut se reconnecter après un redémarrage. Le mot de passe initial s'affiche dans le terminal sur une ligne contenant « Hasło startowe ».
+
+## Exécution avec Docker
+
+Le conteneur exécute `gunicorn` (1 processus, 4 threads) avec un utilisateur sans droits root (UID 10001). N'ajoutez pas de processus : la limite de tentatives de connexion est comptée en mémoire d'un seul processus.
+
+### Docker Compose
 
 ```bash
-# Instance 1 – port 3001, projet ipsc1
-CONTAINER_NAME=ipsc-app-1 PORT=3001 DATA_DIR=./data-3001 docker-compose -p ipsc1 up -d
-
-# Instance 2 – port 3002, projet ipsc2
-CONTAINER_NAME=ipsc-app-2 PORT=3002 DATA_DIR=./data-3002 docker-compose -p ipsc2 up -d
-
-# Instance 3 – port 3003, projet ipsc3
-CONTAINER_NAME=ipsc-app-3 PORT=3003 DATA_DIR=./data-3003 docker-compose -p ipsc3 up -d
+docker compose up -d --build   # démarrage en arrière-plan
+docker compose logs -f         # journaux
+docker compose down            # arrêt
 ```
 
-**Gérer les instances:**
+L'application est disponible sur le port **3000**. Les données sont écrites dans `./data` sur l'hôte. Sous Linux, ces fichiers appartiennent ensuite à l'UID 10001 — si vous voulez ensuite lancer l'application sans Docker sur les mêmes données, rétablissez le propriétaire (`sudo chown -R "$USER" data`).
+
+### Sans Compose
 
 ```bash
-# Afficher tous les conteneurs en cours d'exécution
-docker ps
-
-# Arrêter une instance spécifique
-docker-compose -p ipsc1 down
-
-# Voir les logs d'instance
-docker-compose -p ipsc1 logs -f
-
-# Redémarrer une instance spécifique
-docker-compose -p ipsc1 restart
-```
-
-#### Variables d'environnement
-
-Dans `docker-compose.yml` vous pouvez personnaliser:
-
-| Variable | Description | Défaut |
-|----------|-------------|---------|
-| `PORT` | Port hôte pour mappage | `3000` |
-| `DATA_DIR` | Répertoire de données pour base de données | `./data` |
-| `CONTAINER_NAME` | Nom du conteneur Docker | `ipsc-app` |
-| `SECRET_KEY` | Clé de session Flask (**requise**) | — pas de défaut; définir dans `.env` |
-
-**Comment générer `SECRET_KEY` pour `.env` :**
-```bash
-openssl rand -hex 32
-# ou
-python3 -c "import secrets; print(secrets.token_hex(32))"
-```
-
-Ensuite, placez le résultat dans `.env` sous ce format :
-```dotenv
-SECRET_KEY=collez_ici_la_valeur_générée
-```
-
-## Script CLI (`winmss_results.py`)
-
-Extrait les données du fichier `.cab` et affiche les résultats dans le terminal.
-
-## Interface web (`app.py`)
-
-### Panneau d'administration
-
-**Compte par défaut:**
-- **Nom d'utilisateur:** `admin`
-- **Mot de passe:** généré aléatoirement au premier démarrage — affiché une fois dans les logs.
-
-```bash
-# Afficher le mot de passe de démarrage:
-docker-compose logs | grep "startowe"
-```
-
-> Changez votre mot de passe après la première connexion: panneau Admin → onglet Utilisateurs.
-
-#### Nouvelles fonctionnalités
-
-**🌐 Support multilingue**
-- Sélecteur de langue dans le coin supérieur droit (PL, EN, DE, FR, CZ)
-- Traduction automatique de l'interface
-
-**📄 Export PDF**
-- Export des résultats en PDF divisés par divisions
-- En-têtes de division colorés selon les standards IPSC
-- Orientation paysage pour une meilleure lisibilité
-
-**⚙️ Mappage des divisions**
-- Mappage intelligent des noms de divisions importées vers les standards IPSC
-- Divisions standard: Open, Standard, Modified, etc.
-
-## Dernières mises à jour (2026)
-
-### v2.4 - Mappage des divisions et Export PDF
-- ✅ **Export PDF** — export des résultats en PDF divisés par divisions
-- ✅ **Mappage des divisions** — mappage intelligent vers les standards IPSC
-- ✅ **Support multilingue** — support de 5 langues (PL, EN, DE, FR, CZ)
-- ✅ **Coloration des divisions** — couleurs IPSC standard dans l'interface
-- ✅ **Filtrage avancé** — filtres multi-sélection pour divisions et catégories
-
-## Support multilingue
-
-L'application prend en charge le changement de langue dynamique sans rechargement de page. Langues disponibles:
-
-- 🇵🇱 Polonais
-- 🇬🇧 Anglais
-- 🇩🇪 Allemand
-- 🇨🇿 Tchèque
-- 🇫🇷 Français
-
-Documentation détaillée sur l'implémentation multilingue disponible dans [MULTILINGUALITY_FR.md](MULTILINGUALITY_FR.md).
-
-## Licence
-
-Ce logiciel est fourni **gratuitement** sur une base "tel quel". Les conditions de licence complètes sont disponibles dans [LICENSE_FR.md](LICENSE_FR.md).
-
-### Important:
-- **Aucune garantie** — l'auteur n'est pas responsable des erreurs ou dommages
-- **Chaque utilisateur** utilise le logiciel **à ses propres risques**
-- **Exigence de maintien** — la section "Suivez-nous sur les médias sociaux" doit rester sur la page principale de l'application
-  ```
-
-## Exécution de l'application
-
-### Localement (sans Docker)
-
-```bash
-python3 app.py
-# → le navigateur s'ouvrira sur http://localhost:5000
-```
-
-### Dans un conteneur Docker
-
-#### Option 1 : Docker Compose (recommandé)
-
-```bash
-# Instance par défaut – port 3001, nom de conteneur par défaut
-docker-compose up --build
-
-# Ou en arrière-plan
-docker-compose up -d
-```
-
-**Exécution de plusieurs instances sur un seul VPS:**
-
-Pour éviter les conflits entre instances, utilisez le drapeau `-p` (project-name). Chaque projet doit avoir un nom unique :
-
-```bash
-# Instance 1 – port 3001, projet ipsc1
-CONTAINER_NAME=ipsc-app-1 PORT=3001 docker-compose -p ipsc1 up -d
-
-# Instance 2 – port 3002, projet ipsc2
-CONTAINER_NAME=ipsc-app-2 PORT=3002 docker-compose -p ipsc2 up -d
-
-# Instance 3 – port 3003, projet ipsc3
-CONTAINER_NAME=ipsc-app-3 PORT=3003 docker-compose -p ipsc3 up -d
-```
-
-**Gestion des instances :**
-
-```bash
-# Lister tous les conteneurs en cours d'exécution
-docker ps
-
-# Arrêter une instance spécifique
-docker-compose -p ipsc1 down
-
-# Afficher les journaux de l'instance
-docker-compose -p ipsc1 logs -f
-
-# Redémarrer une instance spécifique
-docker-compose -p ipsc1 restart
-```
-
-**À propos du drapeau `-p`:**
-
-Le drapeau `-p` isole chaque projet avec ses propres conteneurs, réseaux et volumes. Sans lui, toutes les instances partagent le même project-name, ce qui provoque des conflits et empêche l'exécution simultanée de plusieurs instances.
-
-Chaque instance créera automatiquement :
-- `config.json` unique (ID d'instance)
-- Base de données unique (`data/{instance_id}.db`)
-- Données séparées sans conflits
-
-La base de données (`{instance_id}.db`) sera stockée dans le répertoire `./data/` sur l'hôte et **persistera entre les redémarrages**.
-
-#### Option 2 : Docker directement
-
-```bash
-# Construire l'image
 docker build -t ipsc:latest .
-
-# Exécuter le conteneur
-docker run -d \
-  --name ipsc-app \
-  -p 3001:5000 \
-  -v $(pwd)/data:/app/data \
-  ipsc:latest
-
-# Arrêter
-docker stop ipsc-app
-docker rm ipsc-app
+docker run -d --name ipsc-app -p 3000:5000 \
+  -v "$(pwd)/data:/app/data" --env-file .env ipsc:latest
+docker logs ipsc-app 2>&1 | grep "Hasło startowe"
 ```
 
-#### Variables d'environnement
+L'image définit `FLASK_ENV=production` : elle ne démarre pas sans `SECRET_KEY`.
 
-Dans `docker-compose.yml`, vous pouvez personnaliser :
+### Plusieurs instances sur un serveur
 
-| Variable | Description | Par défaut |
-|----------|-----------|---------|
-| `PORT` | Mappage de port hôte | `3001` |
-| `CONTAINER_NAME` | Nom du conteneur Docker | `ipsc-app` |
-| `SECRET_KEY` | Clé de session Flask (**requise**) | — pas de défaut; définir dans `.env` |
-
-**Exemple:**
-```bash
-CONTAINER_NAME=my-app PORT=8080 SECRET_KEY="ma-clé-super-secrète" docker-compose up -d
-```
-
-## Script CLI (`winmss_results.py`)
-
-Extrait les données du fichier `.cab` et affiche les résultats dans le terminal.
+Chaque instance a besoin de son **propre répertoire de données**, de son port, de son nom de conteneur et de son nom de projet (`-p`). Sans `DATA_DIR` distinct, les instances partageraient la même base.
 
 ```bash
-# Vue d'ensemble générale + tableaux par division
-python3 winmss_results.py
-
-# Vue d'ensemble générale uniquement
-python3 winmss_results.py --overall
-
-# Avec détails des étapes
-python3 winmss_results.py --stages
-
-# Classement sur chaque étape (A/B/C/D/M/PE)
-python3 winmss_results.py --stage-detail
-
-# Exporter vers CSV (ouvert dans Excel)
-python3 winmss_results.py --csv resultats.csv
-
-# Autre fichier .cab
-python3 winmss_results.py autre_competition.cab --csv resultats.csv
+CONTAINER_NAME=ipsc-app-1 PORT=3001 DATA_DIR=./data-1 docker compose -p ipsc1 up -d
+CONTAINER_NAME=ipsc-app-2 PORT=3002 DATA_DIR=./data-2 docker compose -p ipsc2 up -d
+docker compose -p ipsc1 logs -f
 ```
 
-## Interface web (`app.py`)
+Les navigateurs ne séparent pas les cookies par port : sur le même nom d'hôte, se connecter à une instance vous déconnecte de l'autre.
 
-### Panneau de connexion administrateur
+## Variables d'environnement
 
-L'accès au panneau d'administration nécessite une connexion.
+| Variable | Valeur par défaut | Description |
+|---|---|---|
+| `SECRET_KEY` | aucune | Clé qui signe la session. **Obligatoire** avec `FLASK_ENV=production` (Docker). |
+| `FLASK_ENV` | `production` dans Docker | `production` rend `SECRET_KEY` obligatoire. |
+| `SESSION_COOKIE_SECURE` | `0` | `1` uniquement si l'application n'est accessible qu'en HTTPS. |
+| `SESSION_LIFETIME_HOURS` | `12` | La session expire après ce nombre d'heures d'inactivité. |
+| `TRUSTED_PROXY_COUNT` | `0` | Nombre de reverse proxys devant l'application. |
+| `PORT` | `3000` | Compose uniquement : port sur l'hôte. |
+| `DATA_DIR` | `./data` | Compose uniquement : répertoire de l'hôte monté en `/app/data`. |
+| `CONTAINER_NAME` | `ipsc-app` | Compose uniquement : nom du conteneur. |
+| `GUNICORN_CMD_ARGS` | aucune | Image uniquement : options gunicorn supplémentaires (elles ne remplacent pas celles du `CMD` du `Dockerfile`). Compose ne transmet pas cette variable. |
 
-**Compte par défaut:**
-- **Connexion:** `bartek`
-- **Mot de passe:** `IP$c2023` (CHANGEZ-LE APRÈS LA PREMIÈRE CONNEXION!)
+Compose lit les variables dans le fichier `.env` placé à côté de `docker-compose.yml`. Ne l'ajoutez pas au dépôt.
 
-Les comptes d'utilisateur sont stockés dans la base de données SQLite avec hachage SHA-256.
+### Reverse proxy
 
-### Page d'accueil – Navigateur de résultats
+Définissez `TRUSTED_PROXY_COUNT=1` (ou le nombre de proxys) ; le proxy doit transmettre les en-têtes `Host`, `X-Forwarded-For` et `X-Forwarded-Proto`. Sinon tous les utilisateurs partagent la même limite de connexion. En HTTPS, définissez aussi `SESSION_COOKIE_SECURE=1`. L'application accepte des fichiers jusqu'à 100 Mo — le proxy peut nécessiter une limite propre plus élevée.
 
-#### Fonctionnalités de base
-- **Sélection de compétition** – liste des compétitions enregistrées dans la base de données ; clic charge les résultats
-- **En-tête de compétition** – nom, date, niveau (L1/L2/L3), nombre d'étapes et participants
-- **Podium** – cartes des 3 premiers avec Hit Factor / points / temps
-- **Vue d'ensemble générale** – tableau triable de tous les participants ; clic sur une ligne développe les détails d'étape
-- **Onglet Divisions** – tableaux séparés par division avec classement et % du leader de division
-- **Onglet Étapes** – classement sur l'étape sélectionnée avec colonnes de tirs colorées
+## Interface publique (`/`)
 
-#### Nouvelles fonctionnalités
+- Onglets **Classement** (par défaut) et **Compétitions**. Thème clair ou sombre (par défaut selon l'appareil).
+- Divisions en onglets (la plus nombreuse en premier) ou « Toutes les divisions » ; recherche et filtre de catégorie. Quand une catégorie est choisie, les pourcentages sont calculés par rapport au meilleur de cette catégorie.
+- Vue d'un classement : tableau avec le résultat de chaque compétition et le total ; les résultats non comptés sont barrés.
+- Vue d'une compétition : tableau des résultats (▸ affiche les parcours d'un compétiteur) et vue par parcours.
+- Un clic sur un compétiteur l'ajoute au graphique de comparaison (3 au plus).
+- **Copier l'URL** — lien avec les paramètres `match` ou `ranking`, `div` (`*` = toutes), `cat`, `search`, `view`.
+- Export **CSV** (UTF-8 avec BOM) et **PDF** (A4 portrait, un tableau par division) ; les deux respectent les filtres.
+- L'ancienne apparence de la page reste disponible sous `/klasyczny` pendant une période de transition.
+- Langues de l'interface : PL, EN, DE, CZ, FR — voir [MULTILINGUALITY_FR.md](MULTILINGUALITY_FR.md). Le panneau d'administration et les messages du serveur sont en polonais.
 
-**🌐 Support multilingue**
-- Sélecteur de langue dans le coin supérieur droit (PL, EN, DE, FR, CZ)
-- Traduction automatique de l'interface
-- Fichiers de langue dans le dossier `static/i18n/`
+## Panneau d'administration (`/admin`)
 
-**🔍 Filtrage avancé**
-- **Recherche** – par nom de famille ou prénom du compétiteur
-- **Filtre par division** – possibilité de sélectionner une ou plusieurs divisions simultanément
-- **Filtre par catégorie** – Senior / Super Senior / Grand Senior / Junior / Lady / Senior Lady
-- **Portée** – les filtres fonctionnent sur tous les onglets (Général, Divisions, Étapes)
-- **Recalcul automatique** – pourcentages recalculés pour les groupes filtrés
+Le panneau a un menu latéral (en haut sur téléphone). L'import se fait en trois étapes : **1. Plik** (fichier) → **2. Dywizje** (divisions : aperçu et résultats collés) → **3. Publikacja** (résumé et **Importuj**). Les colonnes du classement portent les noms des compétitions (jusqu'à 3 lignes, nom complet au survol).
 
-**📊 Export des résultats**
-- **📄 Export PDF** – nouvelle fonctionnalité de génération de résultats en PDF
-  - Séparation par divisions (chaque division sur une page séparée)
-  - En-têtes de division colorés (Open-rouge, Standard-bleu, Modified-vert)
-  - Orientation paysage pour une meilleure lisibilité
-  - Mise en évidence des places 1-3 (or/argent/bronze)
-  - Support pour les compétitions individuelles et les classements
-- **📊 Export CSV** – généré côté client, ouvert dans Excel (UTF-8 avec BOM)
+### Connexion et comptes
 
-**🎨 Coloration des divisions**
-- Couleurs IPSC standard pour les divisions dans toute l'interface
-- Distinction visuelle des divisions dans les tableaux et en-têtes
+Au premier démarrage, un compte `admin` est créé avec un mot de passe aléatoire, affiché une seule fois dans le journal sur une ligne contenant « Hasło startowe ». Les nouveaux mots de passe comptent au moins 8 caractères. La connexion est limitée à 10 tentatives par minute et par adresse. Tous les comptes ont les mêmes droits.
 
-### Panneau d'administration
+> **Votre instance date de l'ancienne documentation ?** Les anciens README indiquaient un compte par défaut fixe avec son mot de passe. Si ce compte existe encore, changez le mot de passe ou supprimez le compte — il reste dans l'historique git, considérez-le donc comme divulgué.
 
-Disponible sur `/admin` – nécessite une connexion.
+### Onglets
 
-#### Onglet: Compétitions
-- **Téléchargement de fichier** – glisser-déposer ou clic sur formulaire ; détection automatique
-- **Liste des compétitions** – tableau de toutes les compétitions enregistrées
-- **Suppression de compétitions** – boutons pour supprimer les compétitions individuelles
+Le panneau est en polonais ; le nom polonais de l'onglet est indiqué en premier.
 
-#### Onglet: Compétiteurs
-- **Modification des données du compétiteur** – sélectionner une compétition, puis modifier pour chaque compétiteur:
-  - Prénom et nom
-  - Catégorie (Senior / Super Senior / Grand Senior / Junior / Lady / Senior Lady)
-- **Liste des compétiteurs** – aperçu tabulaire de tous les compétiteurs
-- **Enregistrement des modifications** – bouton "Enregistrer" pour chaque compétiteur
+| Onglet | Ce que vous pouvez faire |
+|---|---|
+| **Zawody** (Compétitions) | Importer un fichier `.cab` dans un classement choisi (le classement doit exister) ; modifier le niveau, le multiplicateur et les classements associés ; supprimer une compétition. |
+| **Ranking** (Classements) | Ajouter, modifier et supprimer un classement (seul un classement vide peut être supprimé) ; définir le nombre de meilleures compétitions (0 = toutes) ; fusionner et séparer des compétiteurs. |
+| **Zawodnicy** (Compétiteurs) | Corriger prénom, nom et catégorie (la catégorie peut aussi être effacée) ; retirer un compétiteur d'une compétition. |
+| **Użytkownicy** (Utilisateurs) | Changer votre mot de passe, ajouter et supprimer des comptes (pas le dernier) ; voir les comptes dont le mot de passe est encore stocké en SHA-256. |
+| **Mapowanie Dywizji** (Mappage des divisions) | Pour une compétition, associer les divisions du fichier aux divisions standard, choisir une couleur `#RRGGBB`, copier les mappages d'une autre compétition. |
+| **Edytowanie Dywizji** (Édition des divisions) | Ajouter, modifier et supprimer les divisions standard (une division utilisée dans un mappage ne peut pas être supprimée). |
 
-#### Onglet: Classements
-- **Créer classement** – nom + sélection multiple de compétitions
-- **Modifier classement** – modifier le nom et les compétitions assignées
-- **Supprimer classement** – possible uniquement si le classement n'a pas de compétitions
-- **Liste des classements** – aperçu des noms et des affectations
+### Divisions à l'importation
 
-#### ⚙️ Onglet: Mappage des Divisions (NOUVEAU!)
+Un fichier `.cab` ne contient qu'un numéro de division (`DivId`), et en pistolet, PCC et mini rifle un même numéro peut désigner des divisions différentes. Après **Dalej** (importer), le panneau affiche un aperçu ; rien n'est enregistré avant **Importuj**.
 
-Nouvelle fonctionnalité permettant de mapper les noms de divisions importés vers les divisions IPSC standard.
+- **Szablon dywizji** (modèle de divisions) traduit `DivId` en division. Le modèle par défaut est « Strzelba » (fusil à pompe), l'autre « Pistolet / PCC / Mini Rifle ».
+- **Wklej wyniki** (coller les résultats, facultatif) : sur la page des résultats complets, Ctrl+A, Ctrl+C, puis Ctrl+V dans le champ. Chaque compétiteur reçoit sa division d'après son prénom et son nom (le temps départage les homonymes). Un en-tête avec les colonnes `Name` et `Div` est requis. Le texte n'est pas conservé.
+- Priorité : résultats → choix dans l'aperçu → modèle → nom par défaut.
+- Les avertissements (autre type d'arme, `DivId` absent du modèle) ne bloquent pas l'importation — le bouton devient **Importuj mimo to** (importer quand même).
+- **Zapisz jako szablon** (enregistrer comme modèle) crée un modèle à partir de l'attribution en cours, ou complète celui du même nom.
+- « PC Optic » désigne « PCC Optics ». Les variantes Mini Rifle sont réunies sous « Mini Rifle » quand la compétition n'en compte qu'une. Votre propre choix de nom est mémorisé.
+- Compétitions déjà importées : **Mapowanie Dywizji** → choisir la compétition → « Szablon i wklejone wyniki ». L'enregistrement supprime les attributions manuelles de divisions de cette compétition (les couleurs restent).
+- Les modèles se modifient dans le même onglet, carte « Szablony importu ».
 
-**Fonctionnalités:**
-- **Sélection de compétition** – sélecteur de compétitions pour mapper les divisions
-- **Détection automatique** – le système collecte automatiquement tous les noms de divisions uniques des compétitions importées
-- **Mappage vers les standards** – possibilité d'assigner chaque division importée à l'une des divisions IPSC standard
-- **Copie des mappages** – possibilité de copier tous les mappages d'une compétition à une autre
-- **Divisions standard** supportées:
-  - **Pistolets:** Open, Standard, Standard Manual, Modified, Classic, Revolver, Optics
-  - **Fusils:** Mini Rifle, Production, Production Optics, PCC Optics, PCC Standard
-  - **Fusil de chasse:** Karabin Open, Karabin Standard
-  - **Spécialisé:** PC Optic
+### Fusionner et séparer des compétiteurs
 
-**Points de terminaison API:**
-- `GET /admin/api/divisions-mapping` – obtenir les mappages pour les compétitions
-- `POST /admin/api/divisions-mapping` – sauvegarder/supprimer le mappage de division
-- `POST /admin/api/divisions-mapping/copy` – copier les mappages entre compétitions
+WinMSS ne fournit pas d'identifiant permanent ; le classement relie donc les participations par nom et division. Les corrections se font dans l'onglet **Ranking**, section « Łączenie i rozdzielanie zawodników » (fusion et séparation des compétiteurs) :
 
-**Avantages:**
-- Standardisation des noms de divisions entre différentes compétitions
-- Meilleure gestion des classements inter-compétitions
-- Application automatique des mappages dans les résultats et classements
+- les participations cochées sont une seule personne (par exemple une faute de frappe ou un changement de nom) ;
+- les participations non cochées de la même ligne sont quelqu'un d'autre (par exemple un homonyme) ;
+- **Cofnij** (Annuler) rétablit le rapprochement automatique ;
+- **Do rozstrzygnięcia** (À arbitrer) signale une nouvelle participation qui correspond à plusieurs personnes définies à la main ou entre en conflit avec une autre de la même compétition.
 
-#### Onglet: Utilisateurs
-- **Changer le mot de passe** – formulaire pour modifier le mot de passe de l'utilisateur connecté
-- **Gérer les utilisateurs** – tableau de tous les utilisateurs
-  - Créer un nouvel utilisateur
-  - Supprimer un utilisateur (protection – ne peut pas supprimer le dernier utilisateur)
----
+### Réglages de la liste des compétiteurs de la région
 
-## Dernières mises à jour (2026)
+Dans la liste des compétiteurs d'une compétition (onglet **Zawodnicy**), les personnes absentes de la [liste de la région](https://ipsc-pl.org/zawodnicy) sont marquées en violet. Le prénom et le nom sont comparés (sans tenir compte des accents ni de l'ordre). Adresse et interrupteur : « Lista zawodników regionu » dans cet onglet ; les réglages sont dans `data/lista.json`. Le serveur doit avoir accès à ce site.
 
-### v2.4 - Mappage des Divisions et Export PDF
-- ✅ **Export PDF** – export des résultats en PDF avec séparation par divisions
-- ✅ **Mappage des Divisions** – mappage intelligent des divisions importées vers les standards IPSC
-- ✅ **Support multilingue** – support de 5 langues (PL, EN, DE, FR, CZ)
-- ✅ **Coloration des divisions** – couleurs IPSC standard dans l'interface
-- ✅ **Filtrage avancé** – filtres multi-sélection pour divisions et catégories
-- ✅ **Recalcul automatique** – pourcentages pour groupes filtrés
-## Support multilingue
+## Calcul du classement
 
-L'application prend en charge le changement dynamique de langue sans rechargement de page. Langues disponibles:
+- Résultat d'une compétition = points dans la division ÷ meilleur de la division × 100 × multiplicateur de la compétition (un multiplicateur de 0 est valide).
+- Le total comprend les N meilleurs résultats (0 = tous).
+- Une DSQ ne concerne que la compétition où elle a eu lieu. Un compétiteur sans aucun résultat valide sort du classement.
+- Des résultats égaux donnent la même place (1, 1, 3).
+- Si différents types d'armes se retrouvent sous un même nom de division, le nom reçoit un suffixe, par exemple « Open (shotgun) ».
 
-- 🇵🇱 Polski
-- 🇬🇧 English
-- 🇩🇪 Deutsch
-- 🇨🇿 Čeština
-- 🇫🇷 Français
+Détails (en polonais) : [spec/flows/ranking-calculation.md](spec/flows/ranking-calculation.md).
 
-La documentation détaillée sur le support multilingue se trouve dans [MULTILINGUALITY_FR.md](MULTILINGUALITY_FR.md).
+## Import depuis WinMSS
+
+L'archive doit contenir `THEMATCH.XML`, `MEMBER.XML`, `ENROLLED.XML`, `STAGE.XML`, `SCORE.XML`. Facultatifs : `CLUB.XML`, `SQUAD.XML`. Les autres fichiers sont ignorés. Limites : fichier envoyé de 100 Mo, 200 fichiers et 100 Mo après extraction, 120 s pour l'extraction. Détails (en polonais) : [spec/flows/cab-parsing.md](spec/flows/cab-parsing.md).
+
+Le niveau de la compétition est lu dans son nom (par exemple « Level 2 », « L3 ») ; à défaut, L1 est retenu.
+
+### Divisions (`DivId`)
+
+| DivId | Nom | DivId | Nom |
+|---|---|---|---|
+| 1 | Open | 8 | Classic |
+| 2 | Standard | 9 | Revolver |
+| 3 | Standard S2 | 10 | Open |
+| 4 | Modified | 11 | Standard |
+| 5 | Production | 12 | Standard Manual |
+| 6 | Production Optics | 13 | Modified |
+| 7 | Prod. Optics Carry | autres | `Div<id>` |
+
+Seules les divisions fusil à pompe (10–13) ont été vérifiées sur un fichier réel. Les noms 1–9 ne sont pas vérifiés. Dictionnaire : `DIVISION_NAMES` dans `winmss_results.py`.
+
+### Catégories (`CatId`)
+
+`0` aucune · `1` Lady · `2` Junior · `3` Senior · `4` Super Senior · `5` Super Junior · autres `Cat<id>`. Le panneau permet aussi Grand Senior et Senior Lady.
+
+## Script CLI
+
+```bash
+python3 winmss_results.py                          # WinMSS.cab du répertoire courant
+python3 winmss_results.py match.cab --overall      # classement général uniquement
+python3 winmss_results.py --stages                 # avec le détail des épreuves
+python3 winmss_results.py --stage-detail           # classement par épreuve
+python3 winmss_results.py --csv resultats.csv      # export CSV
+```
+
+La CLI n'utilise ni la base ni les mappages, et ne lit pas le niveau dans le nom (elle affiche toujours L1).
+
+## API
+
+Publique (sans connexion) :
+
+| Méthode et chemin | Description |
+|---|---|
+| `GET /api/matches` | Liste des compétitions |
+| `GET /api/matches/{id}` | Résultats d'une compétition |
+| `GET /api/rankings` | Liste des classements |
+| `GET /api/rankings/{id}` | Classement avec les données des compétitions |
+| `GET /api/rankings/{id}/standings?div=…&category=…` | Classement calculé par le serveur (`div` répétable) |
+
+Nécessitent une session administrateur (et un jeton CSRF pour les requêtes qui modifient des données) :
+
+| Méthode et chemin | Description |
+|---|---|
+| `DELETE /api/matches/{id}` | Supprimer une compétition |
+| `GET`, `POST /admin/api/competitors/{matchId}` | Lister et modifier les compétiteurs |
+| `DELETE /admin/api/competitors/{matchId}/{compId}` | Retirer un compétiteur |
+| `GET`, `POST /admin/api/rankings/{id}/identities` | Personnes d'un classement et fusion |
+| `DELETE /admin/api/rankings/{id}/identities/{groupId}` | Annuler une fusion |
+| `GET`, `POST /admin/api/divisions-mapping` | Mappages des divisions |
+| `POST /admin/api/divisions-mapping/copy` | Copier les mappages |
+| `GET`, `POST /admin/api/standard-divisions` | Divisions standard |
+| `PUT`, `DELETE /admin/api/standard-divisions/{id}` | Modifier et supprimer une division |
+| `POST /admin/api/import/preview` | Aperçu de l'importation (n'enregistre rien) |
+| `POST /admin/api/matches/{id}/divisions` | Modèle et résultats collés pour une compétition enregistrée |
+| `GET`, `POST /admin/api/import-templates` | Modèles d'importation |
+| `PUT`, `DELETE /admin/api/import-templates/{id}` | Modifier et supprimer un modèle |
+| `DELETE /admin/api/division-aliases` | Oublier un nom de division mémorisé |
+| `POST /admin/config/region-list` | Réglages de la liste des compétiteurs de la région |
+
+Les formulaires du panneau (`/admin/...`) et les contrats complets sont décrits dans [spec/openapi.yaml](spec/openapi.yaml). Les erreurs JSON ont la forme `{"error": "…", "code": "…"}`.
+
+## Données et sauvegarde
+
+```
+data/
+├── config.json          # instance_id généré au premier démarrage
+└── {instance_id}.db     # base SQLite (mode WAL)
+```
+
+Sauvegardez tout le répertoire de données, application arrêtée (en mode WAL, des fichiers `-wal` et `-shm` accompagnent la base). La base et les fichiers `.cab` contiennent des données personnelles.
+
+| Table | Contenu |
+|---|---|
+| `users` | Comptes ; mots de passe en PBKDF2-SHA256 (les anciens condensats SHA-256 sont remplacés à la connexion) |
+| `matches` | Métadonnées (`name`, `date`, `level`, `multiplier`) et résultats dans `data_json` |
+| `rankings`, `ranking_matches` | Classements et compétitions associées |
+| `ranking_identities` | Fusion manuelle : clé (`ranking_id`, `match_id`, `comp_id`), `group_id` |
+| `standard_divisions` | Divisions standard |
+| `division_mappings` | Clé (`match_id`, `source_division`), `mapped_division_id`, `color` |
+| `import_templates`, `template_divisions` | Modèles d'importation (`DivId` → division) |
+| `division_aliases` | Noms de divisions mémorisés depuis les résultats collés |
+
+La version du schéma (actuellement 3) est dans `PRAGMA user_version` ; les migrations s'exécutent automatiquement au démarrage. Une base neuve reçoit les divisions : Modified, Open, Standard, Standard Manual, Classic, Rewolwer, Mini Rifle, Optics, Production, Production Optics, Mini Rifle Open, Mini Rifle Standard, PCC Optics, PCC Standard, Karabin Open, Karabin Standard, PC Iron.
+
+## Mise à jour depuis une ancienne version
+
+1. Sauvegardez le répertoire `data/`.
+2. Définissez `SECRET_KEY` (obligatoire dans Docker) et reconstruisez l'image : `docker compose up -d --build`. Le port Compose par défaut est 3000.
+3. La base migre automatiquement. Tout le monde doit se reconnecter.
+4. Vérifiez les anciens imports : noms contenant des entités (comme `&apos;`) — réimportez le fichier ; niveau erroné — corrigez-le dans le panneau ; compétitions vides — supprimez-les. Un nouvel import crée une nouvelle compétition : il faut l'associer, mapper ses divisions et refaire les fusions manuelles.
+5. Changez le mot de passe si l'instance utilise les identifiants de l'ancienne documentation.
+
+Chemins supprimés : `/api/set-language`, `/api/translations`, `/api/analyze`, `/api/analyze-local`, `/api/check-local`. Les traductions sont sous `/static/i18n/{lang}.json`, les fichiers s'importent dans le panneau ; l'application ne détecte plus seule `WinMSS.cab`.
+
+## Développement et tests
+
+```bash
+pip install -r requirements-dev.txt        # nécessite Python 3.11+
+python3 -m pytest tests/ --cov             # seuil de couverture 85 % (.coveragerc)
+```
+
+Les tests navigateur utilisent Edge sous Windows ; sous Linux, installez `cabextract` et exécutez `python -m playwright install --with-deps chromium`. Règle du projet : spec → test → code ([README_SSD.md](README_SSD.md), en polonais).
+
+```
+app.py                 # configuration Flask, en-têtes de sécurité
+routes/                # public.py, admin.py, admin_api.py, common.py
+database.py            # SQLite, migrations, utilisateurs
+ranking.py             # classement et fusion des compétiteurs
+match_import.py        # prepare_match() : .cab → données de compétition
+winmss_results.py      # analyseur .cab et CLI
+templates/  static/    # HTML, JavaScript (static/js/), traductions (static/i18n/)
+spec/                  # openapi.yaml, schémas, ADR, descriptions des flux
+tests/
+```
+
+La Content-Security-Policy n'autorise pas les scripts intégrés au HTML : utilisez les attributs `data-action` et `data-confirm` au lieu de `onclick`.
+
+## Sécurité
+
+Pour signaler une vulnérabilité : [SECURITY.md](SECURITY.md).
 
 ## Licence
 
-Ce logiciel est fourni **gratuitement**. Les conditions de licence complètes sont disponibles dans le fichier [LICENSE_FR.md](LICENSE_FR.md).
+Le logiciel est fourni **gratuitement**, « en l'état » — conditions complètes dans [LICENSE_FR.md](LICENSE_FR.md).
 
-### Important:
-- **Aucune garantie** – L'auteur n'est pas responsable des erreurs ou des dommages
-- **Chaque utilisateur** utilise le logiciel **à ses propres risques**
-- **Exigence de maintenance** – La section "Suivez-nous sur les réseaux sociaux" doit rester sur la page principale de l'application
-
-Une [version française de la licence](LICENSE_FR.md) est également disponible.
+- **Aucune garantie** — l'auteur n'est pas responsable des erreurs ni des dommages.
+- Vous l'utilisez **à vos propres risques**.
+- **Obligation de conservation** — la section « Suivez-nous sur les réseaux sociaux » avec les liens de l'auteur doit rester visible sur la page principale de l'application.
