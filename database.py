@@ -458,6 +458,7 @@ def get_match(match_id: int) -> dict | None:
         return None
     data = json.loads(row["data_json"])
     _apply_level(data, row["level"])
+    _add_division_points(data)
     return data
 
 
@@ -465,6 +466,18 @@ def _apply_level(data: dict, level: int | None) -> None:
     """Kolumna `level` (edytowana w panelu) ma pierwszeństwo przed data_json."""
     if level is not None and "match" in data:
         data["match"]["level"] = level
+
+
+def _add_division_points(data: dict) -> None:
+    """
+    Zawody zaimportowane przed wprowadzeniem punktacji w dywizjach nie mają
+    total_points_in_division — liczymy je przy odczycie z HF na torach.
+    Bez wyników na torach zostaje suma ogólna.
+    """
+    old = [c for c in data.get("competitors", []) if "total_points_in_division" not in c]
+    recompute_division_points(data, {c["division"] for c in old if c.get("stage_scores")})
+    for comp in old:
+        comp.setdefault("total_points_in_division", comp.get("total_points", 0.0))
 
 
 def get_match_with_multiplier(match_id: int) -> dict | None:
@@ -477,6 +490,7 @@ def get_match_with_multiplier(match_id: int) -> dict | None:
         return None
     data = json.loads(row["data_json"])
     _apply_level(data, row["level"])
+    _add_division_points(data)
     data["match"]["multiplier"] = 1.0 if row["multiplier"] is None else row["multiplier"]
     return data
 

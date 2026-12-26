@@ -228,3 +228,26 @@ def test_import_stores_firearm_id(client, tmp_path, attribute, expected):
     jsonschema.Draft202012Validator(
         MATCH_SCHEMA["properties"]["match"]
     ).validate({k: v for k, v in stored["match"].items() if k != "id"})
+
+
+def test_ranking_of_match_imported_before_division_points(client):
+    """Stare zawody nie mają total_points_in_division — punkty liczone są z HF."""
+    def shooter(comp_id, division, hf):
+        return {"comp_id": comp_id, "name": f"Zawodnik {comp_id}", "division": division,
+                "category": "", "is_disq": False, "total_points": 1.0,
+                "stage_scores": [{"pts": 1.0, "time": 10.0, "hf": hf, "disq": False}]}
+
+    match_id = db.save_match({
+        "match": {"name": "Stare", "date": "2026-03-01", "level": 1},
+        "stages": [{"id": "1", "name": "Tor 1", "max_points": 60}],
+        "competitors": [shooter(1, "Open", 6.0), shooter(2, "Open", 3.0), shooter(3, "Standard", 2.0)],
+    })
+    ranking_id = db.add_ranking("Liga", [match_id])
+
+    response = client.get(f"/api/rankings/{ranking_id}/standings")
+
+    assert response.status_code == 200
+    points = {r["comp_id"]: r["match_results"][0]["points"] for r in response.get_json()["standings"]}
+    assert points == {1: 60.0, 2: 30.0, 3: 60.0}
+    assert client.get(f"/api/matches/{match_id}").get_json()["stages"][0]["max_hf_by_div"] == {"Open": 6.0, "Standard": 2.0}
+
