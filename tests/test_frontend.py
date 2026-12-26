@@ -6,6 +6,7 @@ import csv
 import threading
 
 import pytest
+from cab_builder import build_cab, winmss_files
 from werkzeug.serving import make_server
 
 import database as db
@@ -288,4 +289,44 @@ def test_new_match_view_shows_stages_and_exports_pdf(server, page):
         page.click("#pdf")
     with open(download.value.path(), "rb") as f:
         assert f.read(5) == b"%PDF-"
+    assert page.errors == []
+
+
+# --- Nazwy zawodów w kolumnach i import w 3 krokach --------------------------
+
+def test_ranking_columns_show_match_names(server, page):
+    name = "Bardzo długa nazwa zawodów, która nie mieści się w trzech liniach nagłówka tabeli"
+    match_id = _save_match([_competitor(1, "Kowalski Jan", "Open")], name=name)
+    ranking_id = db.add_ranking("Liga", [match_id])
+
+    _open(page, f"{server}/?ranking={ranking_id}")
+    header = page.locator("#table th.match")
+    header.wait_for()
+
+    assert header.get_attribute("title") == name
+    assert header.inner_text().startswith("Bardzo długa")
+    assert header.bounding_box()["width"] <= 140
+    assert page.errors == []
+
+
+def test_import_wizard_goes_through_three_steps(server, page, tmp_path):
+    from app import limiter
+    limiter.reset()
+    db.add_ranking("Liga", [])
+    cab = tmp_path / "zawody.cab"
+    cab.write_bytes(build_cab(winmss_files()))
+    _log_in(page, server)
+    _open(page, f"{server}/admin")
+    step = lambda: page.get_attribute("#uploadForm", "data-current")
+
+    assert step() == "1" and not page.is_visible("#uploadResults")
+    page.set_input_files("#uploadFile", str(cab))
+    page.select_option("#uploadRanking", label="Liga")
+    page.click("#uploadForm button:has-text('Dalej'):visible")
+    page.locator("#uploadNext:enabled").click()
+    assert step() == "3" and "Testowe zawody L2" in page.inner_text("#uploadSummary")
+    page.click("#uploadConfirm")
+    page.wait_for_selector(".alert:has-text('zaimportowane')")
+
+    assert [m["name"] for m in db.list_matches()] == ["Testowe zawody L2"]
     assert page.errors == []

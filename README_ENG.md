@@ -109,6 +109,8 @@ Set `TRUSTED_PROXY_COUNT=1` (or the number of proxies) and make the proxy pass t
 
 ## Admin panel (`/admin`)
 
+The panel has a side menu (at the top on phones). Import has three steps: **1. Plik** (file) → **2. Dywizje** (divisions: preview and pasted results) → **3. Publikacja** (summary and **Importuj**). Ranking table columns carry the match names (up to 3 lines, full name on mouse over).
+
 ### Login and accounts
 
 On first start an `admin` account with a random password is created; the password is printed once in the log in a line containing "Hasło startowe". New passwords need at least 8 characters. Logging in is limited to 10 attempts per minute from one address. All accounts have the same permissions.
@@ -130,7 +132,7 @@ The panel is in Polish; the Polish tab name is given first.
 
 ### Divisions on import
 
-A `.cab` file holds only a division number (`DivId`), and in pistol, PCC and mini rifle matches the same number may stand for different divisions. After **Wgraj plik .cab** (upload) the panel shows a preview; nothing is saved until **Importuj** (import).
+A `.cab` file holds only a division number (`DivId`), and in pistol, PCC and mini rifle matches the same number may stand for different divisions. After **Dalej** (next) the panel shows a preview; nothing is saved until **Importuj** (import).
 
 - **Szablon dywizji** (division template) translates `DivId` into a division. The default is "Strzelba" (shotgun); the other one is "Pistolet / PCC / Mini Rifle".
 - **Wklej wyniki** (paste results, optional): on the full results page press Ctrl+A, Ctrl+C, then Ctrl+V in the field. Each competitor gets a division by first and last name (namesakes are told apart by time). A header with `Name` and `Div` columns is required. The text is not stored.

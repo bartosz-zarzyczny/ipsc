@@ -16,6 +16,8 @@
   // Kolor trafia do atrybutu style — przyjmujemy wyłącznie #RRGGBB
   const safeColor = color => (/^#[0-9a-fA-F]{6}$/.test(color) ? color : '');
 
+  const shorten = (text, max) => (text.length > max ? `${text.slice(0, Math.max(1, max - 1)).trimEnd()}…` : text);
+
   function t(key, values = {}) {
     let text = key.split('.').reduce((node, part) => node?.[part], texts) || key;
     for (const [name, value] of Object.entries(values)) text = text.replace(`{${name}}`, value);
@@ -243,8 +245,9 @@
         ...state.data.matches.map((m, i) => {
           const find = row => row.match_results.find(r => r.match_id === m.match.id);
           return {
-            head: `Z${i + 1}`,
+            head: m.match.name,
             title: m.match.name,
+            cls: 'match',
             read: row => { const r = find(row); return r && !r.is_disq ? r.multiplied_pct : null; },
             cell: row => {
               const r = find(row);
@@ -370,8 +373,8 @@
     $('#stages').innerHTML = stages ? data.stages.map((stage, i) =>
       `<button type="button" data-stage="${i}" class="${state.stage === i ? 'on' : ''}" title="${esc(stage.name)}">${esc(t('table.stage'))} ${i + 1}</button>`).join('') : '';
 
-    $('#columns').innerHTML = ranking ? data.matches.map((m, i) => `
-      <li><button type="button" data-match="${Number(m.match.id)}">Z${i + 1} — ${esc(m.match.name)} (${esc(m.match.date || '–')})${m.match.multiplier !== 1 ? ` ×${esc(m.match.multiplier)}` : ''}</button></li>`).join('') : '';
+    $('#columns').innerHTML = ranking ? data.matches.map(m => `
+      <li><button type="button" data-match="${Number(m.match.id)}">${esc(m.match.name)} (${esc(m.match.date || '–')})${m.match.multiplier !== 1 ? ` ×${esc(m.match.multiplier)}` : ''}</button></li>`).join('') : '';
 
     $('#hint').textContent = t(ranking ? 'app.hintRanking' : 'app.hintMatch', { n: MAX_SERIES });
     renderTable();
@@ -387,7 +390,7 @@
         ? r.stage_scores[state.stage].hf : -1);
       rows = [...rows].sort((a, b) => hf(b) - hf(a));
     }
-    const head = cols.map((c, i) => `<th class="${c.cls || ''}" ${c.read ? `data-sort="${i}" tabindex="0"` : ''} title="${esc(c.title || '')}">${esc(c.head)}${state.sort?.column === i ? (state.sort.dir > 0 ? ' ↑' : ' ↓') : ''}</th>`).join('');
+    const head = cols.map((c, i) => `<th class="${c.cls || ''}" ${c.read ? `data-sort="${i}" tabindex="0"` : ''} title="${esc(c.title || '')}">${c.cls === 'match' ? `<span class="clamp">${esc(c.head)}</span>` : esc(c.head)}${state.sort?.column === i ? (state.sort.dir > 0 ? ' ↑' : ' ↓') : ''}</th>`).join('');
     const body = rows.map((row, i) => {
       const key = rowKey(row);
       const place = state.type === 'ranking' ? (single() ? row.division_rank : row.rank) : row.place;
@@ -434,11 +437,12 @@
       `<button type="button" data-remove="${esc(s.key)}" title="${esc(t('app.remove'))}"><span class="dot" style="background:${s.color}"></span>${esc(s.name)} ✕</button>`).join('');
 
     const ranking = state.type === 'ranking';
-    const labels = (ranking ? state.data.matches.map((m, i) => [`Z${i + 1}`, m.match.name])
+    const labels = (ranking ? state.data.matches.map(m => [m.match.name, m.match.name])
       : state.data.stages.map((s, i) => [`T${i + 1}`, s.name]));
     const svg = $('#chart');
     const width = svg.clientWidth || 600, height = 220;
-    const left = 36, right = 44, topPad = 10, bottom = 24;
+    // Nazwy zawodów pod osią są dłuższe niż T1, T2 — potrzebują marginesów
+    const left = ranking ? 60 : 36, right = ranking ? 60 : 44, topPad = 10, bottom = 24;
     const high = Math.max(100, Math.ceil(Math.max(0, ...values) / 10) * 10);
     let low = values.length ? Math.max(0, Math.floor((Math.min(...values) - 3) / 10) * 10) : 0;
     if (high - low < 20) low = high - 20;
@@ -450,9 +454,10 @@
     for (let v = high; v >= low; v -= step) {
       out += `<line x1="${left}" x2="${width - right}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="0" y="${y(v) + 4}">${v}%</text>`;
     }
-    const every = Math.ceil(labels.length / Math.max(1, Math.floor((width - left - right) / 34)));
-    labels.forEach(([short], i) => {
-      if (i % every === 0) out += `<text x="${x(i)}" y="${height - 4}" text-anchor="middle">${short}</text>`;
+    const every = Math.ceil(labels.length / Math.max(1, Math.floor((width - left - right) / (ranking ? 70 : 34))));
+    const room = Math.min(120, every * (width - left - right) / Math.max(1, labels.length - 1) - 8);
+    labels.forEach(([short, full], i) => {
+      if (i % every === 0) out += `<text x="${x(i)}" y="${height - 4}" text-anchor="middle"><title>${esc(full)}</title>${esc(shorten(short, Math.floor(room / 6.5)))}</text>`;
     });
 
     for (const line of lines) {
@@ -583,7 +588,7 @@
       if (!ranking) inDivision.sort((a, b) => a.is_disq - b.is_disq || points(b) - points(a));
       const best = ranking ? 0 : Math.max(0, ...inDivision.filter(r => !r.is_disq).map(points));
       const head = ['#', t('table.competitor'), t('table.category'), ...(ranking
-        ? [...state.data.matches.map((_, i) => `Z${i + 1}`), t('results.total')]
+        ? [...state.data.matches.map(m => shorten(m.match.name, 40)), t('results.total')]
         : [t('table.points'), t('table.time'), 'HF', t('table.percentageDivision')])];
       const body = inDivision.map((r, i) => [
         ...(ranking ? [r.division_rank] : [r.is_disq ? t('results.dsq') : i + 1]),
@@ -602,14 +607,13 @@
           <tbody>${body.map(r => `<tr style="page-break-inside:avoid">${r.map((v, i) => `<td style="${cell}${i === 1 ? ';text-align:left' : ''}">${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody>
         </table>`;
     }).join('');
-    const legend = ranking ? `<p style="font-size:9px;color:#666">${state.data.matches.map((m, i) => `Z${i + 1} — ${esc(m.match.name)}`).join('<br>')}</p>` : '';
     const element = document.createElement('div');
     element.innerHTML = `<div style="font-family:Arial,sans-serif;color:#222;background:#fff;padding:8px">
       <h1 style="font-size:18px;text-align:center;margin:0">${esc($('#title').textContent)}</h1>
-      <p style="font-size:11px;text-align:center;color:#666">${esc($('#subtitle').textContent)}</p>${tables}${legend}</div>`;
+      <p style="font-size:11px;text-align:center;color:#666">${esc($('#subtitle').textContent)}</p>${tables}</div>`;
     window.html2pdf().set({
       margin: 8, filename: fileName('pdf'), image: { type: 'jpeg', quality: 0.98 },
-      html2canvas: { scale: 2 }, jsPDF: { orientation: 'portrait', unit: 'mm', format: 'a4' }
+      html2canvas: { scale: 2 }, jsPDF: { orientation: ranking && state.data.matches.length > 6 ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' }
     }).from(element).save();
   }
 

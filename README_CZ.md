@@ -109,6 +109,8 @@ Nastavte `TRUSTED_PROXY_COUNT=1` (nebo počet proxy) a proxy musí předávat hl
 
 ## Administrační panel (`/admin`)
 
+Panel má boční nabídku (na telefonu nahoře). Import má tři kroky: **1. Plik** (soubor) → **2. Dywizje** (divize: náhled a vložené výsledky) → **3. Publikacja** (shrnutí a **Importuj**). Sloupce tabulky žebříčku nesou názvy závodů (do 3 řádků, celý název po najetí myší).
+
 ### Přihlášení a účty
 
 Při prvním spuštění vznikne účet `admin` s náhodným heslem, které se jednou vypíše do logu na řádku s textem „Hasło startowe“. Nová hesla mají alespoň 8 znaků. Přihlášení je omezeno na 10 pokusů za minutu z jedné adresy. Všechny účty mají stejná oprávnění.
@@ -130,7 +132,7 @@ Panel je v polštině; polský název záložky je uveden jako první.
 
 ### Divize při importu
 
-Soubor `.cab` obsahuje jen číslo divize (`DivId`) a u pistolových, PCC a mini rifle závodů může stejné číslo znamenat různé divize. Po kliknutí na **Wgraj plik .cab** (nahrát) panel zobrazí náhled; uloží se až po **Importuj**.
+Soubor `.cab` obsahuje jen číslo divize (`DivId`) a u pistolových, PCC a mini rifle závodů může stejné číslo znamenat různé divize. Po kliknutí na **Dalej** (nahrát) panel zobrazí náhled; uloží se až po **Importuj**.
 
 - **Szablon dywizji** (šablona divizí) překládá `DivId` na divizi. Výchozí je „Strzelba“ (brokovnice), druhá je „Pistolet / PCC / Mini Rifle“.
 - **Wklej wyniki** (vložit výsledky, nepovinné): na stránce s úplnými výsledky Ctrl+A, Ctrl+C a v poli Ctrl+V. Divize se přiřadí každému závodníkovi podle jména a příjmení (jmenovce rozliší čas). Je potřeba záhlaví se sloupci `Name` a `Div`. Text se neukládá.

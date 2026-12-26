@@ -278,6 +278,10 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
   - Nowy adres `https://ipsc-pl.org/zawodnicy` i nowy układ tabeli; stary adres zapisany w `data/lista.json` jest zastępowany.
   - Gdy strony nie da się pobrać lub zmieni układ, panel to zgłasza i nikogo nie oznacza (stary parser zwracał wtedy przypadkowe słowa).
   - Certyfikat strony jest sprawdzany; dozwolone tylko adresy `http(s)`.
+- [x] **P3.28 Nowy panel administracyjny i nazwy zawodów w kolumnach**
+  - Menu boczne (na telefonie u góry), tabele zawodów, rankingów i zawodników jako karty na telefonie.
+  - Import w 3 krokach: plik → dywizje → publikacja; bez JavaScriptu formularz wysyła się jak dotąd.
+  - Kolumny rankingu (i PDF) zamiast `Z1`, `Z2` mają nazwy zawodów: do 3 linii, pełna nazwa w podpowiedzi.
 
 ---
 

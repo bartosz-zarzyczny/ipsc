@@ -109,6 +109,8 @@ Définissez `TRUSTED_PROXY_COUNT=1` (ou le nombre de proxys) ; le proxy doit tra
 
 ## Panneau d'administration (`/admin`)
 
+Le panneau a un menu latéral (en haut sur téléphone). L'import se fait en trois étapes : **1. Plik** (fichier) → **2. Dywizje** (divisions : aperçu et résultats collés) → **3. Publikacja** (résumé et **Importuj**). Les colonnes du classement portent les noms des compétitions (jusqu'à 3 lignes, nom complet au survol).
+
 ### Connexion et comptes
 
 Au premier démarrage, un compte `admin` est créé avec un mot de passe aléatoire, affiché une seule fois dans le journal sur une ligne contenant « Hasło startowe ». Les nouveaux mots de passe comptent au moins 8 caractères. La connexion est limitée à 10 tentatives par minute et par adresse. Tous les comptes ont les mêmes droits.
@@ -130,7 +132,7 @@ Le panneau est en polonais ; le nom polonais de l'onglet est indiqué en premier
 
 ### Divisions à l'importation
 
-Un fichier `.cab` ne contient qu'un numéro de division (`DivId`), et en pistolet, PCC et mini rifle un même numéro peut désigner des divisions différentes. Après **Wgraj plik .cab** (importer), le panneau affiche un aperçu ; rien n'est enregistré avant **Importuj**.
+Un fichier `.cab` ne contient qu'un numéro de division (`DivId`), et en pistolet, PCC et mini rifle un même numéro peut désigner des divisions différentes. Après **Dalej** (importer), le panneau affiche un aperçu ; rien n'est enregistré avant **Importuj**.
 
 - **Szablon dywizji** (modèle de divisions) traduit `DivId` en division. Le modèle par défaut est « Strzelba » (fusil à pompe), l'autre « Pistolet / PCC / Mini Rifle ».
 - **Wklej wyniki** (coller les résultats, facultatif) : sur la page des résultats complets, Ctrl+A, Ctrl+C, puis Ctrl+V dans le champ. Chaque compétiteur reçoit sa division d'après son prénom et son nom (le temps départage les homonymes). Un en-tête avec les colonnes `Name` et `Div` est requis. Le texte n'est pas conservé.

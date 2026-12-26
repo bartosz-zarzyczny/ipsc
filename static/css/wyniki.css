@@ -78,6 +78,12 @@ th[data-sort] { cursor: pointer; user-select: none; }
 .sum { right: 0; font-weight: 700; }
 th.sum { font-weight: 600; }
 .text { text-align: left; }
+/* Nazwa zawodów w nagłówku: do 3 linii, dalej ucięta (pełna w podpowiedzi) */
+th.match { min-width: 112px; max-width: 132px; white-space: normal; vertical-align: bottom; }
+.clamp {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3;
+  overflow: hidden; overflow-wrap: anywhere; line-height: 1.3;
+}
 tbody tr.pick { cursor: pointer; }
 tr.pick:hover td, tr.sel td { background: var(--soft); }
 tr.top3 .pos { color: var(--accent); font-weight: 700; }
@@ -102,6 +108,7 @@ tr.detail th, tr.detail td { padding: 4px 8px; }
   .pos { width: 36px; min-width: 36px; }
   .name { left: 36px; }
   .filters > * { flex: 1; min-width: 0; }
+  th.match { min-width: 84px; max-width: 96px; }
   .meter { display: none; }
   .badge { display: none; }
 }

@@ -109,6 +109,8 @@ Setzen Sie `TRUSTED_PROXY_COUNT=1` (bzw. die Anzahl der Proxys); der Proxy muss 
 
 ## Admin-Panel (`/admin`)
 
+Das Panel hat ein Seitenmenü (auf dem Telefon oben). Der Import hat drei Schritte: **1. Plik** (Datei) → **2. Dywizje** (Divisionen: Vorschau und eingefügte Ergebnisse) → **3. Publikacja** (Zusammenfassung und **Importuj**). Die Spalten der Ranglistentabelle tragen die Wettkampfnamen (bis zu 3 Zeilen, voller Name beim Überfahren mit der Maus).
+
 ### Anmeldung und Konten
 
 Beim ersten Start wird das Konto `admin` mit einem zufälligen Passwort angelegt, das einmalig in einer Zeile mit „Hasło startowe“ im Protokoll steht. Neue Passwörter haben mindestens 8 Zeichen. Die Anmeldung ist auf 10 Versuche pro Minute je Adresse begrenzt. Alle Konten haben dieselben Rechte.
@@ -130,7 +132,7 @@ Das Panel ist auf Polnisch; der polnische Tab-Name steht zuerst.
 
 ### Divisionen beim Import
 
-Eine `.cab`-Datei enthält nur eine Divisionsnummer (`DivId`), und bei Pistolen-, PCC- und Mini-Rifle-Wettkämpfen kann dieselbe Nummer für verschiedene Divisionen stehen. Nach **Wgraj plik .cab** (hochladen) zeigt das Panel eine Vorschau; gespeichert wird erst mit **Importuj**.
+Eine `.cab`-Datei enthält nur eine Divisionsnummer (`DivId`), und bei Pistolen-, PCC- und Mini-Rifle-Wettkämpfen kann dieselbe Nummer für verschiedene Divisionen stehen. Nach **Dalej** (hochladen) zeigt das Panel eine Vorschau; gespeichert wird erst mit **Importuj**.
 
 - **Szablon dywizji** (Divisionsvorlage) übersetzt `DivId` in eine Division. Standard ist „Strzelba“ (Flinte), die zweite ist „Pistolet / PCC / Mini Rifle“.
 - **Wklej wyniki** (Ergebnisse einfügen, optional): auf der Seite mit den vollständigen Ergebnissen Strg+A, Strg+C, dann Strg+V im Feld. Jeder Teilnehmer erhält die Division nach Vor- und Nachnamen (Namensvetter unterscheidet die Zeit). Nötig ist eine Kopfzeile mit den Spalten `Name` und `Div`. Der Text wird nicht gespeichert.

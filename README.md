@@ -109,6 +109,8 @@ Ustaw `TRUSTED_PROXY_COUNT=1` (lub liczbę proxy), a proxy niech przekazuje nag�
 
 ## Panel administracyjny (`/admin`)
 
+Panel ma menu boczne (na telefonie u góry). Import ma trzy kroki: **1. Plik** → **2. Dywizje** (podgląd i wklejone wyniki) → **3. Publikacja** (podsumowanie i **Importuj**). W tabeli rankingu kolumny noszą nazwy zawodów (do 3 linii, pełna nazwa po najechaniu myszą).
+
 ### Logowanie i konta
 
 Przy pierwszym uruchomieniu powstaje konto `admin` z losowym hasłem, wypisanym raz w logu w linii „Hasło startowe”. Nowe hasła mają co najmniej 8 znaków. Logowanie jest ograniczone do 10 prób na minutę z jednego adresu. Wszystkie konta mają te same uprawnienia.
@@ -128,7 +130,7 @@ Przy pierwszym uruchomieniu powstaje konto `admin` z losowym hasłem, wypisanym 
 
 ### Dywizje przy imporcie
 
-Plik `.cab` zawiera tylko numer dywizji (`DivId`), a w zawodach pistoletowych, PCC i mini rifle ten sam numer bywa różnymi dywizjami. Po kliknięciu **Wgraj plik .cab** panel pokazuje podgląd; zapis następuje po **Importuj**.
+Plik `.cab` zawiera tylko numer dywizji (`DivId`), a w zawodach pistoletowych, PCC i mini rifle ten sam numer bywa różnymi dywizjami. Po kliknięciu **Dalej** panel pokazuje podgląd; zapis następuje po **Importuj**.
 
 - **Szablon dywizji** tłumaczy `DivId` na dywizję. Domyślny to „Strzelba”; drugi to „Pistolet / PCC / Mini Rifle”.
 - **Wklej wyniki** (opcjonalnie): na stronie z pełnymi wynikami Ctrl+A, Ctrl+C, potem Ctrl+V w polu. Dywizja jest przypisywana każdemu zawodnikowi po imieniu i nazwisku (imienników rozróżnia czas). Wymagany nagłówek z kolumnami `Name` i `Div`. Tekst nie jest zapisywany.

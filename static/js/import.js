@@ -163,7 +163,7 @@
   // Panel z podglądem, wspólny dla importu i zapisanych zawodów
   // ---------------------------------------------------------------------------
 
-  function createPanel({ inputs, preview, result, actions, url, formData, onConfirm }) {
+  function createPanel({ inputs, preview, result, actions, url, formData, onConfirm, onPlan = () => {} }) {
     let choices = { names: {}, div_ids: {} };
     let sequence = 0;
 
@@ -171,12 +171,14 @@
       sequence += 1;
       choices = { names: {}, div_ids: {} };
       preview.classList.add('d-none');
+      onPlan(null);
     }
 
     async function show() {
       const current = ++sequence;
       const data = formData();
       data.set('choices', JSON.stringify(choices));
+      onPlan(null);
       try {
         await loadTemplates();
         const plan = await request(url(), { method: 'POST', body: data });
@@ -184,6 +186,7 @@
         renderPlan(result, plan, choices, show);
         actions.textContent = plan.warnings.length ? onConfirm.warningLabel : onConfirm.label;
         actions.disabled = false;
+        onPlan(plan);
       } catch (error) {
         if (current !== sequence) return;
         result.replaceChildren(el('div', 'alert alert-danger small mb-2', error.message));
@@ -201,6 +204,36 @@
 
   const uploadForm = document.getElementById('uploadForm');
   if (uploadForm) {
+    // Kreator: 1. plik → 2. dywizje → 3. publikacja
+    const next = document.getElementById('uploadNext');
+    const summary = document.getElementById('uploadSummary');
+    let typing;
+
+    function goTo(step) {
+      uploadForm.dataset.current = String(step);
+      [...document.getElementById('wizardSteps').children].forEach((item, i) => {
+        item.className = i + 1 === step ? 'on' : (i + 1 < step ? 'done' : '');
+        item.toggleAttribute('aria-current', i + 1 === step);
+      });
+    }
+
+    function summarise(plan) {
+      next.disabled = !plan;
+      summary.replaceChildren();
+      if (!plan) return;
+      const ranking = uploadForm.elements.ranking_id;
+      const count = plan.divisions.reduce((sum, item) => sum + item.count, 0);
+      summary.appendChild(el('p', 'fw-semibold mb-1', plan.match.name));
+      summary.appendChild(el('p', 'text-muted', [
+        `${count} zawodników`, plan.firearm, `L${plan.match.level}`,
+        `ranking: ${ranking.options[ranking.selectedIndex].text}`
+      ].join(' · ')));
+      if (plan.warnings.length) {
+        const box = summary.appendChild(el('div', 'alert alert-warning small'));
+        for (const warning of plan.warnings) box.appendChild(el('div', '', warning));
+      }
+    }
+
     const panel = createPanel({
       inputs: ['file', 'template_id', 'results'].map(name => uploadForm.elements[name]),
       preview: document.getElementById('uploadPreview'),
@@ -208,11 +241,26 @@
       actions: document.getElementById('uploadConfirm'),
       url: () => '/admin/api/import/preview',
       formData: () => new FormData(uploadForm),
-      onConfirm: { label: 'Importuj', warningLabel: 'Importuj mimo to' }
+      onConfirm: { label: 'Importuj', warningLabel: 'Importuj mimo to' },
+      onPlan: summarise
     });
+
+    uploadForm.classList.add('wizard');
+    goTo(1);
     uploadForm.addEventListener('submit', event => {
       event.preventDefault();
+      goTo(2);
       panel.show();
+    });
+    // Po wklejeniu wyników podgląd odświeża się sam
+    uploadForm.elements.results.addEventListener('input', () => {
+      clearTimeout(typing);
+      typing = setTimeout(() => panel.show(), 500);
+    });
+    // Ranking nie zmienia dywizji, ale pojawia się w podsumowaniu
+    uploadForm.elements.ranking_id.addEventListener('change', panel.reset);
+    uploadForm.querySelectorAll('[data-goto]').forEach(button => {
+      button.addEventListener('click', () => goTo(Number(button.dataset.goto)));
     });
     document.getElementById('uploadConfirm').addEventListener('click', () => {
       if (!uploadForm.reportValidity()) return;

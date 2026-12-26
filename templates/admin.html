@@ -9,37 +9,57 @@
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" crossorigin="anonymous" rel="stylesheet">
   <!-- W <head>, żeby pytanie o potwierdzenie działało, zanim załaduje się reszta skryptów -->
   <script src="{{ url_for('static', filename='js/confirm.js') }}"></script>
-  <style>
-    body { background: #f0f2f5; }
-    .admin-header { background: #1a2236; color: #fff; padding: 16px 0; }
-    .match-row, .ranking-row { transition: background .15s; }
-    .match-row:hover, .ranking-row:hover { background: #f8f9ff; }
-    .alert { margin-top: 1rem; }
-    .rank-match-list { max-height: 320px; overflow: auto; }
-    .rank-match-item { border: 1px solid #dee2e6; border-radius: 8px; padding: 10px 12px; background: #fff; }
-    .rank-match-item + .rank-match-item { margin-top: 8px; }
-    .rank-match-meta { font-size: .8rem; color: #6c757d; }
-      .not-on-region-list > td { background-color: #f4e8ff !important; }
-    .not-on-region-list > td:first-child { box-shadow: inset 4px 0 0 #7f00ff; }
-</style>
+  <link href="{{ url_for('static', filename='css/admin.css') }}" rel="stylesheet">
 </head>
 <body>
 
-<div class="admin-header">
-  <div class="container d-flex align-items-center justify-content-between">
-    <div>
-      <h5 class="mb-0 fw-bold"><i class="bi bi-gear-fill"></i> Panel administracyjny</h5>
-      <small class="opacity-75">WinMSS Wyniki</small>
-    </div>
-    <div class="d-flex align-items-center gap-3">
-      <span class="text-light small">{{ session.username }}</span>
-      <a href="/" class="btn btn-sm btn-outline-light"><i class="bi bi-arrow-left"></i> Wyniki</a>
+<div class="admin-layout">
+
+  <aside class="admin-side">
+    <div class="admin-brand">WinMSS Wyniki<small>Panel administracyjny</small></div>
+    <ul class="nav nav-pills admin-nav" role="tablist">
+      <li class="admin-nav-label" role="presentation">Wyniki</li>
+      <li class="nav-item" role="presentation">
+        <button class="nav-link active" id="matches-tab" data-bs-toggle="tab" data-bs-target="#matches" type="button" role="tab" aria-controls="matches" aria-selected="true">
+          <i class="bi bi-trophy"></i> Zawody
+        </button>
+      </li>
+      <li class="nav-item" role="presentation">
+        <button class="nav-link" id="rankings-tab" data-bs-toggle="tab" data-bs-target="#rankings" type="button" role="tab" aria-controls="rankings" aria-selected="false">
+          <i class="bi bi-diagram-3"></i> Ranking
+        </button>
+      </li>
+      <li class="nav-item" role="presentation">
+        <button class="nav-link" id="competitors-tab" data-bs-toggle="tab" data-bs-target="#competitors" type="button" role="tab" aria-controls="competitors" aria-selected="false">
+          <i class="bi bi-people-fill"></i> Zawodnicy
+        </button>
+      </li>
+      <li class="admin-nav-label" role="presentation">Dywizje</li>
+      <li class="nav-item" role="presentation">
+        <button class="nav-link" id="divisions-tab" data-bs-toggle="tab" data-bs-target="#divisions" type="button" role="tab" aria-controls="divisions" aria-selected="false">
+          <i class="bi bi-collection"></i> Mapowanie Dywizji
+        </button>
+      </li>
+      <li class="nav-item" role="presentation">
+        <button class="nav-link" id="standard-divisions-tab" data-bs-toggle="tab" data-bs-target="#standard-divisions" type="button" role="tab" aria-controls="standard-divisions" aria-selected="false">
+          <i class="bi bi-gear"></i> Edytowanie Dywizji
+        </button>
+      </li>
+      <li class="admin-nav-label" role="presentation">Konta</li>
+      <li class="nav-item" role="presentation">
+        <button class="nav-link" id="users-tab" data-bs-toggle="tab" data-bs-target="#users" type="button" role="tab" aria-controls="users" aria-selected="false">
+          <i class="bi bi-person-lock"></i> Użytkownicy
+        </button>
+      </li>
+    </ul>
+    <div class="admin-user">
+      <span class="username small text-muted">{{ session.username }}</span>
+      <a href="/" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left"></i> Wyniki</a>
       <a href="/admin/logout" class="btn btn-sm btn-outline-danger"><i class="bi bi-box-arrow-right"></i> Wyloguj</a>
     </div>
-  </div>
-</div>
+  </aside>
 
-<div class="container py-4">
+  <main class="admin-main">
 
   {% for category, message in get_flashed_messages(with_categories=true) %}
   <div class="alert alert-{{ category if category in ('success', 'warning') else 'danger' }} alert-dismissible fade show" role="alert">
@@ -48,42 +68,10 @@
   </div>
   {% endfor %}
 
-  <ul class="nav nav-tabs mb-3" role="tablist">
-    <li class="nav-item" role="presentation">
-      <button class="nav-link active" id="matches-tab" data-bs-toggle="tab" data-bs-target="#matches" type="button" role="tab" aria-controls="matches" aria-selected="true">
-        <i class="bi bi-trophy"></i> Zawody
-      </button>
-    </li>
-    <li class="nav-item" role="presentation">
-      <button class="nav-link" id="rankings-tab" data-bs-toggle="tab" data-bs-target="#rankings" type="button" role="tab" aria-controls="rankings" aria-selected="false">
-        <i class="bi bi-diagram-3"></i> Ranking
-      </button>
-    </li>
-    <li class="nav-item" role="presentation">
-      <button class="nav-link" id="competitors-tab" data-bs-toggle="tab" data-bs-target="#competitors" type="button" role="tab" aria-controls="competitors" aria-selected="false">
-        <i class="bi bi-people-fill"></i> Zawodnicy
-      </button>
-    </li>
-    <li class="nav-item" role="presentation">
-      <button class="nav-link" id="users-tab" data-bs-toggle="tab" data-bs-target="#users" type="button" role="tab" aria-controls="users" aria-selected="false">
-        <i class="bi bi-people-fill"></i> Użytkownicy
-      </button>
-    </li>
-    <li class="nav-item" role="presentation">
-      <button class="nav-link" id="divisions-tab" data-bs-toggle="tab" data-bs-target="#divisions" type="button" role="tab" aria-controls="divisions" aria-selected="false">
-        <i class="bi bi-collection"></i> Mapowanie Dywizji
-      </button>
-    </li>
-    <li class="nav-item" role="presentation">
-      <button class="nav-link" id="standard-divisions-tab" data-bs-toggle="tab" data-bs-target="#standard-divisions" type="button" role="tab" aria-controls="standard-divisions" aria-selected="false">
-        <i class="bi bi-gear"></i> Edytowanie Dywizji
-      </button>
-    </li>
-  </ul>
-
   <div class="tab-content">
 
     <div class="tab-pane fade show active" id="matches" role="tabpanel" aria-labelledby="matches-tab">
+      <h1 class="admin-title">Zawody</h1>
       {% if rankings|length == 0 %}
       <div class="alert alert-warning alert-dismissible fade show" role="alert">
         <i class="bi bi-exclamation-triangle"></i> <strong>Brak rankingów</strong> — Aby dodać zawody, musisz najpierw utworzyć ranking w zakładce <strong>Ranking</strong>.
@@ -97,52 +85,62 @@
           <form id="uploadForm" action="/admin/upload" method="POST" enctype="multipart/form-data">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="choices" value="">
-            <div class="row g-3 align-items-end">
-              <div class="col-sm-4">
-                <label class="form-label small fw-semibold">Plik .cab</label>
-                <input type="file" name="file" accept=".cab" class="form-control" required {% if rankings|length == 0 %}disabled{% endif %}>
-              </div>
-              <div class="col-sm-4">
-                <label class="form-label small fw-semibold">Ranking</label>
-                <select name="ranking_id" class="form-control" required {% if rankings|length == 0 %}disabled{% endif %}>
-                  <option value="">— wybierz ranking —</option>
-                  {% for r in rankings %}
-                  <option value="{{ r.id }}">{{ r.name }}</option>
-                  {% endfor %}
-                </select>
-              </div>
-              <div class="col-sm-4">
-                <label class="form-label small fw-semibold" for="uploadTemplate">Szablon dywizji</label>
-                <select id="uploadTemplate" name="template_id" class="form-select">
-                  {% for t in import_templates %}
-                  <option value="{{ t.id }}">{{ t.name }}</option>
-                  {% endfor %}
-                  <option value="">— bez szablonu —</option>
-                </select>
-              </div>
-              <div class="col-12">
-                <label class="form-label small fw-semibold" for="uploadResults">Wklej wyniki (opcjonalnie)</label>
-                <textarea id="uploadResults" name="results" rows="3" class="form-control font-monospace small"
-                          placeholder="Na stronie z pełnymi wynikami: Ctrl+A, Ctrl+C, a tutaj Ctrl+V"></textarea>
-              </div>
-              <div class="col-sm-4">
-                <button type="submit" class="btn btn-primary w-100" {% if rankings|length == 0 %}disabled{% endif %}>
-                  <i class="bi bi-plus-lg"></i> Wgraj plik .cab
-                </button>
-              </div>
-            </div>
-            <div id="uploadPreview" class="border-top mt-3 pt-3 d-none" aria-live="polite">
-              <div id="uploadPlan"></div>
-              <div class="row g-2 align-items-end">
-                <div class="col-sm-8">
-                  <label class="form-label small fw-semibold" for="uploadSaveTemplate">Zapisz jako szablon (opcjonalnie)</label>
-                  <input type="text" id="uploadSaveTemplate" name="save_template" maxlength="60" class="form-control" placeholder="Nazwa szablonu">
+            <ol class="wizard-steps" id="wizardSteps"><li>1. Plik</li><li>2. Dywizje</li><li>3. Publikacja</li></ol>
+
+            <div data-step="1">
+              <div class="row g-3">
+                <div class="col-md-4">
+                  <label class="form-label small fw-semibold" for="uploadFile">Plik .cab</label>
+                  <input type="file" id="uploadFile" name="file" accept=".cab" class="form-control" required {% if rankings|length == 0 %}disabled{% endif %}>
                 </div>
-                <div class="col-sm-4">
-                  <button type="button" id="uploadConfirm" class="btn btn-success w-100">Importuj</button>
+                <div class="col-md-4">
+                  <label class="form-label small fw-semibold" for="uploadRanking">Ranking</label>
+                  <select id="uploadRanking" name="ranking_id" class="form-select" required {% if rankings|length == 0 %}disabled{% endif %}>
+                    <option value="">— wybierz ranking —</option>
+                    {% for r in rankings %}
+                    <option value="{{ r.id }}">{{ r.name }}</option>
+                    {% endfor %}
+                  </select>
+                </div>
+                <div class="col-md-4">
+                  <label class="form-label small fw-semibold" for="uploadTemplate">Szablon dywizji</label>
+                  <select id="uploadTemplate" name="template_id" class="form-select">
+                    {% for t in import_templates %}
+                    <option value="{{ t.id }}">{{ t.name }}</option>
+                    {% endfor %}
+                    <option value="">— bez szablonu —</option>
+                  </select>
                 </div>
               </div>
+              <div class="wizard-only justify-content-end mt-3">
+                <button type="submit" class="btn btn-primary" {% if rankings|length == 0 %}disabled{% endif %}>Dalej</button>
+              </div>
             </div>
+
+            <div data-step="2" class="mt-3">
+              <div id="uploadPreview" class="d-none" aria-live="polite">
+                <div id="uploadPlan"></div>
+              </div>
+              <label class="form-label small fw-semibold" for="uploadResults">Wklej wyniki (opcjonalnie)</label>
+              <textarea id="uploadResults" name="results" rows="4" class="form-control font-monospace small"
+                        placeholder="Na stronie z pełnymi wynikami: Ctrl+A, Ctrl+C, a tutaj Ctrl+V"></textarea>
+              <div class="wizard-only justify-content-between mt-3">
+                <button type="button" class="btn btn-outline-secondary" data-goto="1">Wstecz</button>
+                <button type="button" class="btn btn-primary" id="uploadNext" data-goto="3">Dalej</button>
+              </div>
+            </div>
+
+            <div data-step="3" class="wizard-only flex-column">
+              <div id="uploadSummary" aria-live="polite"></div>
+              <label class="form-label small fw-semibold" for="uploadSaveTemplate">Zapisz jako szablon (opcjonalnie)</label>
+              <input type="text" id="uploadSaveTemplate" name="save_template" maxlength="60" class="form-control" placeholder="Nazwa szablonu">
+              <div class="d-flex justify-content-between mt-3">
+                <button type="button" class="btn btn-outline-secondary" data-goto="2">Wstecz</button>
+                <button type="button" id="uploadConfirm" class="btn btn-success">Importuj</button>
+              </div>
+            </div>
+
+            <button type="submit" class="btn btn-primary mt-3 no-wizard" {% if rankings|length == 0 %}disabled{% endif %}><i class="bi bi-plus-lg"></i> Wgraj plik .cab</button>
           </form>
         </div>
       </div>
@@ -153,7 +151,7 @@
 
           {% if matches %}
           <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
+            <table class="table table-hover align-middle mb-0 stack">
               <thead class="table-light">
                 <tr>
                   <th>ID</th>
@@ -168,12 +166,12 @@
               <tbody>
                 {% for m in matches %}
                 <tr class="match-row">
-                  <td class="text-muted">{{ m.id }}</td>
+                  <td data-label="ID" class="text-muted">{{ m.id }}</td>
                   <td class="fw-semibold">{{ m.name }}</td>
-                  <td>{{ m.date or '–' }}</td>
-                  <td>L{{ m.level }}</td>
-                  <td class="small">{{ m.ranking_names|replace(' || ', ', ') if m.ranking_names else '–' }}</td>
-                  <td class="text-muted small">{{ m.created_at }}</td>
+                  <td data-label="Data">{{ m.date or '–' }}</td>
+                  <td data-label="Poziom">L{{ m.level }}</td>
+                  <td data-label="Ranking" class="small">{{ m.ranking_names|replace(' || ', ', ') if m.ranking_names else '–' }}</td>
+                  <td data-label="Dodano" class="text-muted small">{{ m.created_at }}</td>
                   <td class="text-end">
                     <button type="button" class="btn btn-sm btn-outline-primary" 
                       data-action="edit-match" 
@@ -204,6 +202,7 @@
     </div>
 
     <div class="tab-pane fade" id="rankings" role="tabpanel" aria-labelledby="rankings-tab">
+      <h1 class="admin-title">Rankingi</h1>
       <div class="card shadow-sm mb-4">
         <div class="card-body">
           {% if editing_ranking %}
@@ -273,7 +272,7 @@
 
           {% if rankings %}
           <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
+            <table class="table table-hover align-middle mb-0 stack">
               <thead class="table-light">
                 <tr>
                   <th>ID</th>
@@ -288,9 +287,9 @@
               <tbody>
                 {% for ranking in rankings %}
                 <tr class="ranking-row">
-                  <td class="text-muted">{{ ranking.id }}</td>
+                  <td data-label="ID" class="text-muted">{{ ranking.id }}</td>
                   <td class="fw-semibold">{{ ranking.name }}</td>
-                  <td>
+                  <td data-label="Liczone zawody">
                     <span title="{% if ranking.top_matches_count == 0 %}Wszystkie zawody liczą się do rankingu{% else %}Liczą się tylko {{ ranking.top_matches_count }} najlepszych zawodów{% endif %}">
                       {% if ranking.top_matches_count == 0 %}
                         <i class="bi bi-slash-circle text-muted"></i> wszystkie
@@ -299,7 +298,7 @@
                       {% endif %}
                     </span>
                   </td>
-                  <td>
+                  <td data-label="Zawody">
                     {% if ranking.match_names %}
                       {{ ranking.match_names|replace(' || ', ', ') }}
                     {% else %}
@@ -307,8 +306,8 @@
                     {% endif %}
                     <div class="small text-muted">{{ ranking.match_count }} zawodów</div>
                   </td>
-                  <td class="text-muted small">{{ ranking.created_at }}</td>
-                  <td class="text-muted small">{{ ranking.updated_at }}</td>
+                  <td data-label="Dodano" class="text-muted small">{{ ranking.created_at }}</td>
+                  <td data-label="Aktualizacja" class="text-muted small">{{ ranking.updated_at }}</td>
                   <td class="text-end">
                     <a href="/admin?tab=rankings&edit_ranking_id={{ ranking.id }}" class="btn btn-sm btn-outline-primary">
                       <i class="bi bi-pencil"></i> Edytuj
@@ -374,6 +373,7 @@
     </div>
 
     <div class="tab-pane fade" id="competitors" role="tabpanel" aria-labelledby="competitors-tab">
+      <h1 class="admin-title">Zawodnicy</h1>
       <div class="card shadow-sm mb-4">
         <div class="card-body">
           <h6 class="fw-bold mb-3"><i class="bi bi-people-fill"></i> Edycja zawodników</h6>
@@ -405,7 +405,7 @@
           <div id="competitorsContainer" style="display:none;">
             <p id="regionListStatus" class="small fw-semibold" role="status"></p>
             <div class="table-responsive">
-              <table class="table table-hover align-middle mb-0 small">
+              <table class="table table-hover align-middle mb-0 small stack">
                 <thead class="table-light">
                   <tr>
                     <th>Lp.</th>
@@ -432,6 +432,7 @@
     </div>
 
     <div class="tab-pane fade" id="users" role="tabpanel" aria-labelledby="users-tab">
+      <h1 class="admin-title">Użytkownicy</h1>
       {% if legacy_hash_users %}
       <div class="alert alert-warning" id="legacyHashWarning" role="alert">
         <i class="bi bi-exclamation-triangle"></i>
@@ -523,6 +524,7 @@
     </div>
 
     <div class="tab-pane fade" id="divisions" role="tabpanel" aria-labelledby="divisions-tab">
+      <h1 class="admin-title">Mapowanie dywizji</h1>
       <div class="card shadow-sm mb-4">
         <div class="card-body">
           <h6 class="fw-bold mb-3"><i class="bi bi-collection"></i> Mapowanie Dywizji</h6>
@@ -657,6 +659,7 @@
 
     <!-- Zakładka: Edytowanie Dywizji Standard -->
     <div class="tab-pane fade" id="standard-divisions" role="tabpanel" aria-labelledby="standard-divisions-tab">
+      <h1 class="admin-title">Standardowe dywizje</h1>
       <div class="card border-0 shadow-sm">
         <div class="card-body">
           <h6 class="fw-bold mb-3"><i class="bi bi-gear"></i> Edytowanie Standardowych Dywizji</h6>
@@ -698,6 +701,7 @@
 
   </div>
 
+  </main>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>

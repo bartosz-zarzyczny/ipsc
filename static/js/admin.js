@@ -209,6 +209,10 @@
       );
 
       row.appendChild(actionsCell);
+      // Podpisy pól w widoku na telefon (admin.css)
+      ['Lp.', 'ID', 'Imię', 'Nazwisko', 'Dywizja', 'Kategoria'].forEach((label, i) => {
+        row.children[i].dataset.label = label;
+      });
       competitorsList.appendChild(row);
     });
   }
