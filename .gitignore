@@ -221,4 +221,8 @@ data/*
 
 # Local readme file
 README_SEC.md
-
+graphify-out
+.claude/
+CLAUDE.md
+REVIEW.md
+winmss/
