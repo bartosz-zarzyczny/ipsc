@@ -27,6 +27,11 @@ def app(tmp_path, monkeypatch):
     init_db()
     init_standard_divisions_from_json(DEFAULT_DIVISIONS)
 
+    # Lista regionu domyślnie wyłączona — testy nie sięgają do sieci
+    import region_list
+    monkeypatch.setattr(region_list, "CONFIG_PATH", str(tmp_path / "lista.json"))
+    region_list.save_config(region_list.DEFAULT_URL, False)
+
     from app import app as flask_app
 
     flask_app.config.update(

@@ -148,6 +148,10 @@ WinMSS nie daje stałego identyfikatora zawodnika, więc ranking łączy starty 
 - **Cofnij** przywraca łączenie automatyczne;
 - **Do rozstrzygnięcia** oznacza nowy start, który pasuje do kilku ręcznie ustawionych osób albo koliduje z innym startem w tych samych zawodach.
 
+### Ustawienia listy zawodników regionu
+
+Na liście zawodników zawodów (zakładka **Zawodnicy**) osoby spoza [listy regionu](https://ipsc-pl.org/zawodnicy) są oznaczone na fioletowo. Porównywane są imię i nazwisko (bez znaków diakrytycznych i kolejności). Adres i włącznik: „Lista zawodników regionu” w tej zakładce; ustawienia leżą w `data/lista.json`. Serwer potrzebuje dostępu do tej strony.
+
 ## Jak liczony jest ranking
 
 - Wynik w zawodach = punkty w dywizji ÷ najlepszy w dywizji × 100 × mnożnik zawodów (mnożnik 0 jest poprawny).
@@ -224,6 +228,7 @@ Wymagają sesji administratora (żądania zmieniające dane także tokenu CSRF):
 | `GET`, `POST /admin/api/import-templates` | Szablony importu |
 | `PUT`, `DELETE /admin/api/import-templates/{id}` | Zmiana i usunięcie szablonu |
 | `DELETE /admin/api/division-aliases` | Usunięcie zapamiętanej nazwy dywizji |
+| `POST /admin/config/region-list` | Ustawienia listy zawodników regionu |
 
 Formularze panelu (`/admin/...`) i pełne kontrakty opisuje [spec/openapi.yaml](spec/openapi.yaml). Błędy JSON mają postać `{"error": "…", "code": "…"}`.
 

@@ -150,6 +150,10 @@ WinMSS liefert keine dauerhafte Teilnehmerkennung, daher verbindet die Rangliste
 - **Cofnij** (Rückgängig) stellt die automatische Zuordnung wieder her;
 - **Do rozstrzygnięcia** (Zu klären) kennzeichnet einen neuen Start, der zu mehreren manuell festgelegten Personen passt oder mit einem anderen Start desselben Wettkampfs kollidiert.
 
+### Einstellungen der Regionsliste
+
+In der Teilnehmerliste eines Wettkampfs (Tab **Zawodnicy**) sind Personen, die nicht auf der [Regionsliste](https://ipsc-pl.org/zawodnicy) stehen, violett markiert. Verglichen werden Vor- und Nachname (ohne Diakritika und Reihenfolge). Adresse und Schalter: „Lista zawodników regionu“ in diesem Tab; die Einstellungen liegen in `data/lista.json`. Der Server braucht Zugriff auf diese Seite.
+
 ## Wie die Rangliste berechnet wird
 
 - Ergebnis im Wettkampf = Punkte in der Division ÷ Bester der Division × 100 × Multiplikator des Wettkampfs (Multiplikator 0 ist gültig).
@@ -226,6 +230,7 @@ Erfordern eine Administratorsitzung (ändernde Anfragen zusätzlich ein CSRF-Tok
 | `GET`, `POST /admin/api/import-templates` | Importvorlagen |
 | `PUT`, `DELETE /admin/api/import-templates/{id}` | Vorlage ändern und löschen |
 | `DELETE /admin/api/division-aliases` | Gemerkten Divisionsnamen löschen |
+| `POST /admin/config/region-list` | Einstellungen der Regionsliste |
 
 Die Formulare des Panels (`/admin/...`) und die vollständigen Verträge beschreibt [spec/openapi.yaml](spec/openapi.yaml). JSON-Fehler haben die Form `{"error": "…", "code": "…"}`.
 

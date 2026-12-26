@@ -19,7 +19,9 @@
     .rank-match-item { border: 1px solid #dee2e6; border-radius: 8px; padding: 10px 12px; background: #fff; }
     .rank-match-item + .rank-match-item { margin-top: 8px; }
     .rank-match-meta { font-size: .8rem; color: #6c757d; }
-  </style>
+      .not-on-region-list > td { background-color: #f4e8ff !important; }
+    .not-on-region-list > td:first-child { box-shadow: inset 4px 0 0 #7f00ff; }
+</style>
 </head>
 <body>
 
@@ -376,6 +378,21 @@
         <div class="card-body">
           <h6 class="fw-bold mb-3"><i class="bi bi-people-fill"></i> Edycja zawodników</h6>
           <p class="text-muted small mb-3">Wybierz zawody, aby edytować imiona i nazwiska zawodników.</p>
+
+          <details class="mb-3">
+            <summary class="small fw-semibold">Lista zawodników regionu</summary>
+            <form action="/admin/config/region-list" method="POST" class="mt-2">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <div class="form-check form-switch mb-2">
+                <input class="form-check-input" type="checkbox" id="regionListEnabled" name="region_list_enabled" value="1" {% if region_list.enabled %}checked{% endif %}>
+                <label class="form-check-label" for="regionListEnabled">Oznaczaj zawodników spoza listy regionu</label>
+              </div>
+              <div class="input-group">
+                <input type="url" name="region_list_url" class="form-control" value="{{ region_list.url }}" aria-label="Adres listy" required>
+                <button type="submit" class="btn btn-outline-primary">Zapisz</button>
+              </div>
+            </form>
+          </details>
           
           <label class="form-label small fw-semibold">Zawody do edycji</label>
           <select id="competitorsMatchSelect" class="form-control mb-3">
@@ -386,6 +403,7 @@
           </select>
 
           <div id="competitorsContainer" style="display:none;">
+            <p id="regionListStatus" class="small fw-semibold" role="status"></p>
             <div class="table-responsive">
               <table class="table table-hover align-middle mb-0 small">
                 <thead class="table-light">

@@ -144,6 +144,9 @@ components:
       required: [comp_id, firstname, lastname, name, division, category]
       additionalProperties: false
       properties:
+        on_region_list:
+          type: [boolean, "null"]
+          description: Czy zawodnik jest na liście regionu; null = nie sprawdzono
         comp_id:
           type: string
         firstname:
@@ -655,6 +658,16 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/CompetitorSummary"
+                  region_list:
+                    type: object
+                    description: Stan listy regionu
+                    properties:
+                      enabled:
+                        type: boolean
+                      count:
+                        type: integer
+                      error:
+                        type: [string, "null"]
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -1373,6 +1386,29 @@ paths:
           description: Przekierowanie do /admin/login.
 
   # ── Admin UI — Match management ────────────────────────────────────────────
+
+  /admin/config/region-list:
+    post:
+      tags: [admin-ui]
+      operationId: saveRegionList
+      summary: Adres listy zawodników regionu i włącznik sprawdzania
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [region_list_url]
+              properties:
+                region_list_url:
+                  type: string
+                region_list_enabled:
+                  type: string
+      responses:
+        "302":
+          description: Przekierowanie do panelu z komunikatem.
 
   /admin/upload:
     post:

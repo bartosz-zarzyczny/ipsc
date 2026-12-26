@@ -150,6 +150,10 @@ WinMSS provides no permanent competitor identifier, so the ranking joins starts 
 - **Cofnij** (Undo) restores automatic matching;
 - **Do rozstrzygnięcia** (Needs review) marks a new start that matches several manually set persons or collides with another start in the same match.
 
+### Regional competitor list settings
+
+In a match's competitor list (**Zawodnicy** tab), people who are not on the [regional list](https://ipsc-pl.org/zawodnicy) are marked in violet. First and last names are compared (ignoring diacritics and order). Address and switch: "Lista zawodników regionu" on that tab; the settings are kept in `data/lista.json`. The server needs access to that site.
+
 ## How the ranking is calculated
 
 - Match score = points in division ÷ best in division × 100 × match multiplier (a multiplier of 0 is valid).
@@ -226,6 +230,7 @@ Require an administrator session (requests that change data also need a CSRF tok
 | `GET`, `POST /admin/api/import-templates` | Import templates |
 | `PUT`, `DELETE /admin/api/import-templates/{id}` | Change and delete a template |
 | `DELETE /admin/api/division-aliases` | Forget a remembered division name |
+| `POST /admin/config/region-list` | Regional competitor list settings |
 
 Panel forms (`/admin/...`) and the full contracts are described in [spec/openapi.yaml](spec/openapi.yaml). JSON errors have the form `{"error": "…", "code": "…"}`.
 

@@ -150,6 +150,10 @@ WinMSS neposkytuje trvalý identifikátor závodníka, žebříček proto spojuj
 - **Cofnij** (Zpět) obnoví automatické spojování;
 - **Do rozstrzygnięcia** (K rozhodnutí) označuje nový start, který odpovídá několika ručně nastaveným osobám nebo koliduje s jiným startem v tomtéž závodě.
 
+### Nastavení regionálního seznamu závodníků
+
+V seznamu závodníků závodu (záložka **Zawodnicy**) jsou osoby, které nejsou na [regionálním seznamu](https://ipsc-pl.org/zawodnicy), označeny fialově. Porovnává se jméno a příjmení (bez diakritiky a pořadí). Adresa a přepínač: „Lista zawodników regionu“ na této záložce; nastavení je v `data/lista.json`. Server potřebuje přístup k této stránce.
+
 ## Jak se počítá žebříček
 
 - Výsledek v závodě = body v divizi ÷ nejlepší v divizi × 100 × násobitel závodu (násobitel 0 je platný).
@@ -226,6 +230,7 @@ Vyžadují relaci administrátora (požadavky měnící data také token CSRF):
 | `GET`, `POST /admin/api/import-templates` | Šablony importu |
 | `PUT`, `DELETE /admin/api/import-templates/{id}` | Změna a smazání šablony |
 | `DELETE /admin/api/division-aliases` | Zapomenutí názvu divize |
+| `POST /admin/config/region-list` | Nastavení regionálního seznamu závodníků |
 
 Formuláře panelu (`/admin/...`) a úplné kontrakty popisuje [spec/openapi.yaml](spec/openapi.yaml). Chyby JSON mají tvar `{"error": "…", "code": "…"}`.
 

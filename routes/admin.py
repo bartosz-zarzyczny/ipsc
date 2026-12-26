@@ -41,6 +41,7 @@ from database import (
     get_session_token,
     list_import_templates,
 )
+import region_list
 from division_import import apply_assignment
 from match_import import prepare_match
 from winmss_results import CabError
@@ -104,7 +105,23 @@ def admin_panel():
         rankings=rankings,
         editing_ranking=editing_ranking,
         import_templates=list_import_templates(),
+        region_list=region_list.load_config(),
     )
+
+
+@bp.route("/admin/config/region-list", methods=["POST"])
+@admin_required
+def admin_region_list():
+    """Adres listy zawodników regionu i włącznik sprawdzania."""
+    url = request.form.get("region_list_url", "").strip()
+    if not region_list.is_valid_url(url):
+        return _admin_redirect("Adres listy musi zaczynać się od http:// lub https://", tab="competitors")
+    try:
+        region_list.save_config(url, bool(request.form.get("region_list_enabled")))
+    except OSError:
+        current_app.logger.exception("Błąd zapisu ustawień listy regionu")
+        return _admin_redirect("Nie udało się zapisać ustawień", tab="competitors")
+    return _admin_redirect("Zapisano ustawienia listy regionu", "success", tab="competitors")
 
 
 @bp.route("/admin/upload", methods=["POST"])

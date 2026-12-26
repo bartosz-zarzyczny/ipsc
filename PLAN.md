@@ -273,6 +273,11 @@ Zasada z [README_SSD.md](README_SSD.md): spec → test → kod. Każda poprawka 
   - Poprzednia strona zostaje pod `/klasyczny`; usunąć ją razem z `index.html` i `index.js`, gdy nie będzie potrzebna.
   - Na nowej stronie wybiera się jedną dywizję albo wszystkie (kilka naraz tylko przez parametr `div` w linku).
   - Bez zmian w bazie i API.
+- [x] **P3.27 Lista zawodników regionu po przebudowie ipsc-pl.org**
+  - Funkcja istniała tylko na niescalonej gałęzi `sprawdzanie-zawodnika-na-liscie-regionu`; przeniesiona do `region_list.py`.
+  - Nowy adres `https://ipsc-pl.org/zawodnicy` i nowy układ tabeli; stary adres zapisany w `data/lista.json` jest zastępowany.
+  - Gdy strony nie da się pobrać lub zmieni układ, panel to zgłasza i nikogo nie oznacza (stary parser zwracał wtedy przypadkowe słowa).
+  - Certyfikat strony jest sprawdzany; dozwolone tylko adresy `http(s)`.
 
 ---
 

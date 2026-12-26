@@ -39,7 +39,8 @@ from database import (
     get_division_aliases,
     delete_division_alias,
 )
-from division_import import MAX_DIVISION_LENGTH, apply_assignment
+import region_list
+from division_import import MAX_DIVISION_LENGTH, apply_assignment, name_key
 from match_import import prepare_match
 from winmss_results import CabError
 from ranking import group_persons, plan_identity
@@ -99,7 +100,22 @@ def admin_get_competitors(match_id):
             "division": c.get("division", ""),
             "category": c.get("category", ""),
         })
-    return jsonify({"competitors": result})
+    return jsonify({"competitors": result, "region_list": _mark_region_list(result)})
+
+
+def _mark_region_list(competitors: list[dict]) -> dict:
+    """Dopisuje `on_region_list` (None = nie sprawdzono) i zwraca stan listy."""
+    config = region_list.load_config()
+    keys, error = None, None
+    if config["enabled"]:
+        try:
+            keys = region_list.fetch_keys(config["url"])
+        except region_list.RegionListError as exc:
+            error = str(exc)
+    for c in competitors:
+        name = f"{c['lastname']} {c['firstname']}"
+        c["on_region_list"] = None if keys is None else name_key(name) in keys
+    return {"enabled": config["enabled"], "count": len(keys or ()), "error": error}
 
 
 @bp.route("/admin/api/competitors/<int:match_id>", methods=["POST"])

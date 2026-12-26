@@ -60,6 +60,7 @@
       
       // Zbuduj tabelę zawodników
       renderCompetitorsTable(matchId, competitors);
+      showRegionListStatus(data.region_list, competitors);
       competitorsContainer.style.display = 'block';
       noCompetitorsMessage.style.display = 'none';
     } catch (err) {
@@ -103,6 +104,18 @@
     return String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
   }
 
+  function showRegionListStatus(list, competitors) {
+    const status = document.getElementById('regionListStatus');
+    const outside = competitors.filter(c => c.on_region_list === false).length;
+    let text = '';
+    if (list && list.error) {
+      text = `${list.error}. Zawodnicy nie zostali sprawdzeni.`;
+    } else if (list && list.enabled) {
+      text = `Spoza listy regionu (oznaczeni na fioletowo): ${outside} z ${competitors.length}.`;
+    }
+    status.textContent = text;
+  }
+
   function renderCompetitorsTable(matchId, competitors) {
     // Kategorie domyślne dostępne zawsze
     const defaultCategories = ['Senior', 'Super Senior', 'Grand Senior', 'Junior', 'Lady', 'Senior Lady'];
@@ -118,6 +131,10 @@
 
     competitors.forEach((c, idx) => {
       const row = document.createElement('tr');
+      if (c.on_region_list === false) {
+        row.className = 'not-on-region-list';
+        row.title = 'Nie ma na liście zawodników regionu';
+      }
 
       const indexCell = document.createElement('td');
       indexCell.textContent = String(idx + 1);

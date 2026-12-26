@@ -150,6 +150,10 @@ WinMSS ne fournit pas d'identifiant permanent ; le classement relie donc les par
 - **Cofnij** (Annuler) rétablit le rapprochement automatique ;
 - **Do rozstrzygnięcia** (À arbitrer) signale une nouvelle participation qui correspond à plusieurs personnes définies à la main ou entre en conflit avec une autre de la même compétition.
 
+### Réglages de la liste des compétiteurs de la région
+
+Dans la liste des compétiteurs d'une compétition (onglet **Zawodnicy**), les personnes absentes de la [liste de la région](https://ipsc-pl.org/zawodnicy) sont marquées en violet. Le prénom et le nom sont comparés (sans tenir compte des accents ni de l'ordre). Adresse et interrupteur : « Lista zawodników regionu » dans cet onglet ; les réglages sont dans `data/lista.json`. Le serveur doit avoir accès à ce site.
+
 ## Calcul du classement
 
 - Résultat d'une compétition = points dans la division ÷ meilleur de la division × 100 × multiplicateur de la compétition (un multiplicateur de 0 est valide).
@@ -226,6 +230,7 @@ Nécessitent une session administrateur (et un jeton CSRF pour les requêtes qui
 | `GET`, `POST /admin/api/import-templates` | Modèles d'importation |
 | `PUT`, `DELETE /admin/api/import-templates/{id}` | Modifier et supprimer un modèle |
 | `DELETE /admin/api/division-aliases` | Oublier un nom de division mémorisé |
+| `POST /admin/config/region-list` | Réglages de la liste des compétiteurs de la région |
 
 Les formulaires du panneau (`/admin/...`) et les contrats complets sont décrits dans [spec/openapi.yaml](spec/openapi.yaml). Les erreurs JSON ont la forme `{"error": "…", "code": "…"}`.
 
